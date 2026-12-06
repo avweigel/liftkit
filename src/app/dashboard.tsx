@@ -188,7 +188,7 @@ export async function Dashboard({ userId }: Props) {
   });
   const longMinutes = await loadLongMinutes(userId);
 
-  const core = await loadCore(supabase, userId, local.iso, local.weekday);
+  const core = await loadCore(supabase, userId, local.iso, local.weekday, mondayIso);
 
   // which plan days have a session this week (mon to today)
   const doneThisWeek = new Set(
@@ -972,6 +972,7 @@ async function loadCore(
   userId: string,
   todayIso: string,
   weekday: number,
+  mondayIso: string,
 ): Promise<CoreInfo | null> {
   const { data: plans } = await supabase
     .from("workout_plans")
@@ -1008,19 +1009,44 @@ async function loadCore(
   const openToday =
     startedToday && !last?.finished_at ? { id: last!.id as string, name: nameOf(lastDay!) } : null;
 
-  // each weekday has its core day. fall back to rotating if the plan's
-  // names don't carry letters.
+  // each weekday has its core day. a swap earlier in the week shifts the
+  // rest: a day already done this week isn't offered again while one
+  // that was planned and skipped is still owed. fall back to rotating if
+  // the plan's names don't carry letters.
   const letter = CORE_BY_WEEKDAY[weekday];
   if (!letter && !startedToday) return null;
-  const byLetter = letter ? days.find((d) => new RegExp(`^core\\s+${letter}\\b`, "i").test(d.name ?? "")) : undefined;
+  const byLetterOf = (l: string | null | undefined) =>
+    l ? days.find((d) => new RegExp(`^core\\s+${l}\\b`, "i").test(d.name ?? "")) : undefined;
+  const { data: weekRows } = await supabase
+    .from("workout_sessions")
+    .select("plan_day_id, started_at")
+    .eq("user_id", userId)
+    .in(
+      "plan_day_id",
+      days.map((d) => d.id),
+    )
+    .gte("started_at", `${mondayIso}T00:00:00`)
+    .lt("started_at", `${todayIso}T00:00:00`);
+  const doneThisWeek = new Set((weekRows ?? []).map((r) => r.plan_day_id as string));
+  const planned = byLetterOf(letter);
+  // the week's remaining letters from today on, then the ones already
+  // passed: whichever hasn't been done yet comes first
+  const owed = [...Array.from({ length: 7 - weekday + 1 }, (_, i) => weekday + i), ...Array.from({ length: weekday - 1 }, (_, i) => i + 1)]
+    .map((d) => byLetterOf(CORE_BY_WEEKDAY[d]))
+    .filter((d): d is NonNullable<typeof d> => !!d && !doneThisWeek.has(d.id));
+  const shifted = planned && doneThisWeek.has(planned.id) ? owed.find((d) => d.id !== planned.id) : undefined;
+  const byLetter = shifted ?? planned;
   const lastIdx = lastDay ? days.findIndex((d) => d.id === lastDay.id) : -1;
   const order = days.map((_, i) => days[(lastIdx + 1 + i) % days.length]);
   const pick = byLetter ?? order[0];
-  const reason = byLetter
-    ? `${nameOf(byLetter)} is ${["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][weekday]}'s core day.`
-    : lastDay
-      ? `Next in the rotation after ${nameOf(lastDay)}.`
-      : "Start the rotation with A.";
+  const dayName = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][weekday];
+  const reason = shifted
+    ? `${nameOf(planned!)} is ${dayName}'s core day, but you did it earlier this week. ${nameOf(shifted)} is still owed.`
+    : byLetter
+      ? `${nameOf(byLetter)} is ${dayName}'s core day.`
+      : lastDay
+        ? `Next in the rotation after ${nameOf(lastDay)}.`
+        : "Start the rotation with A.";
   const others = days.filter((d) => d.id !== pick.id).map((d) => ({ id: d.id, name: nameOf(d) }));
 
   return {
