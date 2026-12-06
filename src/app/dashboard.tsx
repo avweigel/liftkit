@@ -490,7 +490,13 @@ export async function Dashboard({ userId }: Props) {
       )}
 
       {activePlan && (eveningNow() || todaySession?.finished_at) && (
-        <TomorrowCard day={tomorrowDay} run={tomorrowRun} />
+        <TomorrowCard
+          day={tomorrowDay}
+          run={tomorrowRun}
+          core={effTomorrow.core ? { name: effTomorrow.core.name ?? "Core" } : null}
+          iso={tomorrowIso}
+          weekday={nextWeekday(local.weekday)}
+        />
       )}
 
       <RecentSessions sessions={sessions.filter((s) => s.finished_at).slice(0, 5)} />
@@ -653,50 +659,58 @@ export function MorningCard({
   );
 }
 
-function TomorrowCard({ day, run }: { day: PlanDay | null; run: WeekCardioDay | null }) {
-  const evening = run?.planned ? (
-    <p className="text-[14px] text-(--muted)">
-      Run: <span className="text-(--foreground)">{SESSION_TITLES[run.planned]}</span>
-      {run.plannedMinutes ? `, ${run.plannedMinutes} min` : ""}
-      {day ? ", after the lift" : ""}
-    </p>
-  ) : (
-    <p className="text-[14px] text-(--muted)">No run tomorrow.</p>
-  );
-  if (!day) {
-    return (
-      <section className="space-y-3">
-        <h2 className="display text-[22px]">Tomorrow</h2>
-        <div className="card space-y-1 p-5">
-          <div className="display text-[20px]">{run?.planned ? `${SESSION_TITLES[run.planned]} day` : "Rest day"}</div>
-          <p className="text-[14px] text-(--muted)">{run?.planned ? "No lifting. The run, then core, then a short stretch." : "Nothing planned."}</p>
-          {run?.planned ? null : evening}
-        </div>
-      </section>
-    );
-  }
-  const label = formatDayLabel(day.day_number, day.name);
-  const count = previewItems(day).length;
+function TomorrowCard({
+  day,
+  run,
+  core,
+  iso,
+  weekday,
+}: {
+  day: PlanDay | null;
+  run: WeekCardioDay | null;
+  core: { name: string } | null;
+  iso: string;
+  weekday: number;
+}) {
+  const label = day ? formatDayLabel(day.day_number, day.name) : null;
+  const title = label ? label.name : run?.planned ? `${SESSION_TITLES[run.planned]} day` : "Rest day";
+  const pieces: Array<{ name: string; line: string }> = [];
+  if (day) pieces.push({ name: "Lift", line: `${label!.name}, ${previewItems(day).length} exercises` });
+  if (run?.planned) pieces.push({ name: "Run", line: `${SESSION_TITLES[run.planned]}${run.plannedMinutes ? `, ${run.plannedMinutes} min` : ""}${day ? ", after the lift" : ""}` });
+  if (core) pieces.push({ name: "Core", line: core.name });
+  pieces.push({ name: "Evening", line: `${suggestedFlow(weekday).name}, optional` });
   return (
     <section className="space-y-3">
-      <h2 className="display text-[22px]">Tomorrow</h2>
-      <div className="px-1">{evening}</div>
+      <div className="flex items-baseline justify-between px-1">
+        <h2 className="display text-[22px]">Tomorrow</h2>
+        <Link href={`/day/${iso}`} className="text-[14px] font-semibold text-(--accent)">
+          Open the day
+        </Link>
+      </div>
       <details className="card group overflow-hidden" open>
-        <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 px-5 py-4 [&::-webkit-details-marker]:hidden">
+        <summary className="flex min-h-14 cursor-pointer list-none items-start gap-3 px-5 py-4 [&::-webkit-details-marker]:hidden">
           <div className="min-w-0 flex-1">
-            <div className="label">{label.weekday}</div>
-            <div className="display text-[24px]">{label.name}</div>
+            <div className="display text-[26px]">{title}</div>
+            <ul className="mt-2 space-y-1">
+              {pieces.map((p) => (
+                <li key={p.name} className="flex gap-2 text-[14px]">
+                  <span className="w-14 shrink-0 text-(--muted)">{p.name}</span>
+                  <span className="min-w-0 truncate">{p.line}</span>
+                </li>
+              ))}
+            </ul>
           </div>
-          <span className="chip">
-            <span className="num text-[13px]">{count}</span> exercises
-          </span>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="text-(--muted) transition-transform group-open:rotate-180" aria-hidden>
-            <path d="M6 9l6 6 6-6" />
-          </svg>
+          {day && (
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="mt-2 shrink-0 text-(--muted) transition-transform group-open:rotate-180" aria-hidden>
+              <path d="M6 9l6 6 6-6" />
+            </svg>
+          )}
         </summary>
-        <div className="border-t border-(--border) p-4">
-          <DayExerciseList day={day} />
-        </div>
+        {day && (
+          <div className="border-t border-(--border) p-4">
+            <DayExerciseList day={day} />
+          </div>
+        )}
       </details>
     </section>
   );
