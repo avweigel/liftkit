@@ -450,7 +450,7 @@ export function CardioTimer({
         {steps.length > 1 && !doneAll && (
           <>
             <span className="num text-[20px] leading-none">{clock(remaining)}</span>
-            <span className="label">total left</span>
+            <span className="label whitespace-nowrap">total left</span>
           </>
         )}
         <div className="ml-auto flex gap-1.5">

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { Horizon } from "./horizon";
 
 // one header shape for every screen: an optional back link, a narrow
 // display title, an optional line under it and an optional action.
@@ -32,11 +33,12 @@ export function PageHeader({
       <div className="flex items-end justify-between gap-3">
         <div className="min-w-0">
           {eyebrow && <div className="label mb-1">{eyebrow}</div>}
-          <h1 className="display text-[34px]">{title}</h1>
+          <h1 className="display text-[38px]">{title}</h1>
         </div>
         {action && <div className="shrink-0 pb-1">{action}</div>}
       </div>
       {subtitle && <p className="text-[15px] text-(--muted)">{subtitle}</p>}
+      <Horizon />
     </header>
   );
 }

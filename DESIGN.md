@@ -4,7 +4,9 @@ A 5 am training journal for a phone. Read this before touching UI.
 
 ## Feel
 
-Calm, premium, quick to read from a bench. Pre-dawn ink blue in dark mode, cool fog in light mode. One accent colour, used sparingly: for the next thing to tap and for progress. Green (`--ok`) only ever means done.
+Calm, premium, quick to read from a bench. Pre-dawn ink blue in dark mode, cool fog in light mode. One accent colour, used sparingly: for the next thing to tap and for progress. Green (`--ok`) only ever means done. The evening (`--evening`, lilac) is the one other hue, and only for what happens at home after dark.
+
+The signature is the horizon: a hairline under every page title with the sun on it, placed by the time of day (`Horizon` in src/components). The Today card's ribbon is the same idea for the morning: each piece as wide as its minutes, the sun over what's happening now. Nothing else is ornament.
 
 ## Tokens (src/styles/globals.css)
 
@@ -13,14 +15,14 @@ Calm, premium, quick to read from a bench. Pre-dawn ink blue in dark mode, cool 
 - Lines: `--border`, `--accent-line`
 - Accent: `--accent`, `--accent-contrast`, `--accent-soft` (tinted fill)
 - States: `--ok`, `--ok-soft`, `--danger`
-- Radii: cards 20px (`.card`), rows inside cards 12px (`rounded-xl` / `rounded-[12px]`), buttons 14px (`.btn`), pills full
+- Radii: cards 18px (`.card`, no outline in dark mode, a hairline in light), rows inside cards 12px (`rounded-xl` / `rounded-[12px]`), buttons and chips are pills
 - Never use raw zinc/gray Tailwind colours or hex values in components. Use the tokens, e.g. `bg-(--surface)`, `text-(--muted)`.
 
 ## Type
 
-Archivo, one family. `.display` (narrow, 650) for titles and section headings. `.num` (narrow, tabular) for every weight, rep, set count and stat. Body is regular Archivo at 15 to 16px. `.label` (13px, medium, muted) for small captions.
+Archivo, one family, with its width axis doing the work. `.display` (condensed, 700) for titles and section headings, like a timing board. `.num` (condensed, tabular) for every weight, rep, set count and stat. Body is regular Archivo at 15 to 16px. `.label` (13px, medium, muted) for small captions.
 
-Scale: page title 34px `.display` (via `PageHeader`), section heading 22px `.display` (via `SectionTitle`), card title 18 to 20px `.display`, body 15 to 16px, caption 13px, micro 12px.
+Scale: page title 38px `.display` (via `PageHeader`), section heading 22px `.display` (via `SectionTitle`), card title 18 to 20px `.display`, body 15 to 16px, caption 13px, micro 12px.
 
 ## Components (src/components)
 

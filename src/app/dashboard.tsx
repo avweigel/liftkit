@@ -29,6 +29,7 @@ import { loadLongMinutes, sessionOf, type CardioLog } from "@/lib/running-data";
 import { EveningMobility, type MobilityStatus } from "./evening-mobility";
 import { suggestedFlow } from "@/lib/program/mobility";
 import { defaultWarmup } from "@/lib/program/warmups";
+import { Horizon } from "@/components/horizon";
 
 type SessionRow = {
   id: string;
@@ -383,7 +384,7 @@ export async function Dashboard({ userId }: Props) {
     <main className="mx-auto w-full max-w-lg flex-1 space-y-8 px-4 pt-4 pb-tabbar">
       <header className="space-y-1 pt-[max(env(safe-area-inset-top),0.5rem)]">
         <div className="label">{dateLine}</div>
-        <h1 className="display text-[34px]">{greeting()}</h1>
+        <h1 className="display text-[38px]">{greeting()}</h1>
         {activePlan && (
           <Link
             href={`/plans/${activePlan.id}`}
@@ -392,6 +393,7 @@ export async function Dashboard({ userId }: Props) {
             {activePlan.name}
           </Link>
         )}
+        <Horizon />
       </header>
 
       {openSession && openSession.id !== todaySession?.id && openSession.id !== core?.openToday?.id && (

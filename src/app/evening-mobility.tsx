@@ -45,9 +45,9 @@ export function EveningMobility({ suggested, status, dateIso }: { suggested: Mob
   }
 
   return (
-    <section className="card space-y-3 p-4">
+    <section className="card space-y-3 p-4" style={{ background: "var(--evening-soft)" }}>
       <div className="flex items-baseline justify-between gap-3">
-        <h2 className="display text-[22px]">Evening mobility</h2>
+        <h2 className="display text-[22px] text-(--evening)">Evening mobility</h2>
         <span className="text-[13px] text-(--muted)">optional, at home</span>
       </div>
 

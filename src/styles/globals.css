@@ -12,13 +12,18 @@
 :root {
   color-scheme: light dark;
 
-  --background: light-dark(#eef1f5, #0d1520);
-  --surface: light-dark(#ffffff, #141f2d);
-  --surface-2: light-dark(#e6eaf0, #1b2839);
-  --foreground: light-dark(#111a26, #e9eef4);
+  --background: light-dark(#eceff4, #0a111c);
+  --surface: light-dark(#ffffff, #131d2b);
+  --surface-2: light-dark(#e4e9f0, #1b2737);
+  --foreground: light-dark(#101826, #ebeff5);
   --muted: light-dark(#5b6879, #8d9bb0);
-  --faint: light-dark(#8d98a8, #5d6c82);
-  --border: light-dark(#e3e8ef, #223246);
+  --faint: light-dark(#8d98a8, #5a6980);
+  --border: light-dark(#e3e8ef, #1f2d3f);
+
+  /* the evening: the one place a second hue is allowed. lilac, for what
+     happens at home after dark, so it never reads as the morning */
+  --evening: light-dark(#5b48c9, #b9a9ff);
+  --evening-soft: color-mix(in oklab, var(--evening) 14%, var(--surface));
 
   /* dawn (default accent) */
   --accent: light-dark(#c25e1c, #ffb067);
@@ -37,9 +42,9 @@
   --ok-soft: color-mix(in oklab, var(--ok) 14%, var(--surface));
   --danger: light-dark(#c2334b, #ff8597);
 
-  --radius-card: 20px;
+  --radius-card: 18px;
   --radius-row: 12px;
-  --radius-btn: 14px;
+  --radius-btn: 999px;
 
   --tabbar-h: 64px;
 }
@@ -77,6 +82,7 @@
   --color-accent-3-contrast: var(--accent-3-contrast);
   --color-ok: var(--ok);
   --color-danger: var(--danger);
+  --color-evening: var(--evening);
   --font-sans: var(--font-archivo);
 }
 
@@ -130,14 +136,14 @@ select {
 @layer components {
   /* narrow archivo: headings and the numbers you read from a bench */
   .display {
-    font-stretch: 78%;
-    font-weight: 650;
-    letter-spacing: -0.01em;
-    line-height: 1.05;
+    font-stretch: 68%;
+    font-weight: 700;
+    letter-spacing: -0.012em;
+    line-height: 1;
   }
   .num {
-    font-stretch: 75%;
-    font-weight: 650;
+    font-stretch: 70%;
+    font-weight: 680;
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.005em;
   }
@@ -150,7 +156,7 @@ select {
 
   .card {
     background: var(--surface);
-    border: 1px solid var(--border);
+    border: 1px solid light-dark(var(--border), transparent);
     border-radius: var(--radius-card);
   }
 
@@ -199,7 +205,6 @@ select {
     height: 2.5rem;
     padding: 0 0.875rem;
     font-size: 14px;
-    border-radius: 11px;
   }
   .btn-block {
     width: 100%;
@@ -225,6 +230,41 @@ select {
     background: var(--ok-soft);
     color: var(--ok);
   }
+}
+
+/* the horizon: a hairline with the sun on it, under every page title.
+   the sun's place along the line is the time of day, set by the
+   Horizon component. the one piece of ornament in the app. */
+.horizon {
+  position: relative;
+  height: 14px;
+  margin-top: 10px;
+}
+.horizon::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 10px;
+  height: 1px;
+  background: var(--border);
+}
+.horizon-sun {
+  position: absolute;
+  top: 10px;
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--accent);
+  transform: translate(-50%, -50%);
+  transition: left 1s linear;
+}
+.horizon-sun::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 999px;
+  border: 1px solid var(--accent-line);
 }
 
 .safe-bottom {
