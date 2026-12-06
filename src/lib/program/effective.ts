@@ -1,0 +1,62 @@
+import { PLANNED_RUN, type SessionId } from "./running";
+
+// a date can differ from the weekly plan: a lift borrowed from another
+// day, a rest, another run, another core. the override row says what
+// changed; everything it leaves null is "as the plan says".
+export type DayOverride = {
+  on_date: string;
+  plan_day_id: string | null;
+  rest: boolean;
+  run: string | null;
+  core_day_id: string | null;
+  core_off: boolean;
+};
+
+export type PlanDayLite = { id: string; day_number: number; name: string | null };
+
+// which core day belongs to which weekday (1 = Monday). C carries the
+// hanging skill work on the pull day and friday, B the dragon flags, A
+// is the leg-light one for the day after squats, D is the short floor
+// set after the long run. sunday is the mobility session, no core.
+export const CORE_BY_WEEKDAY: Record<number, string | null> = { 1: "C", 2: "B", 3: "A", 4: "D", 5: "C", 6: "B", 7: null };
+
+export const RUN_IDS: SessionId[] = ["intervals", "strides", "easy", "long", "walk"];
+
+export type EffectiveDay = {
+  iso: string;
+  weekday: number;
+  lift: PlanDayLite | null;
+  run: SessionId | null;
+  core: PlanDayLite | null;
+  // true when any of the three differs from the plan
+  changed: boolean;
+};
+
+export function coreByLetter<T extends PlanDayLite>(days: T[], letter: string | null | undefined): T | null {
+  if (!letter) return null;
+  return days.find((d) => new RegExp(`^core\\s+${letter}\\b`, "i").test(d.name ?? "")) ?? null;
+}
+
+export function resolveDay<L extends PlanDayLite, C extends PlanDayLite>(
+  iso: string,
+  weekday: number,
+  planDays: L[],
+  coreDays: C[],
+  override: DayOverride | null | undefined,
+  // your templates: days that can be borrowed by id but have no weekday
+  extraDays: L[] = [],
+): EffectiveDay & { lift: L | null; core: C | null } {
+  const plannedLift = planDays.find((d) => d.day_number === weekday) ?? null;
+  const byId = (id: string) => planDays.find((d) => d.id === id) ?? extraDays.find((d) => d.id === id) ?? null;
+  const lift = override?.rest ? null : override?.plan_day_id ? (byId(override.plan_day_id) ?? plannedLift) : plannedLift;
+
+  const plannedRun = PLANNED_RUN[weekday] ?? null;
+  const run: SessionId | null =
+    override?.run == null ? plannedRun : override.run === "none" ? null : (RUN_IDS as string[]).includes(override.run) ? (override.run as SessionId) : plannedRun;
+
+  const plannedCore = coreByLetter(coreDays, CORE_BY_WEEKDAY[weekday]);
+  const core = override?.core_off ? null : override?.core_day_id ? (coreDays.find((d) => d.id === override.core_day_id) ?? plannedCore) : plannedCore;
+
+  const changed = lift?.id !== plannedLift?.id || run !== plannedRun || core?.id !== plannedCore?.id;
+  return { iso, weekday, lift, run, core, changed };
+}

@@ -685,6 +685,9 @@ export type DayContext = {
   hardYesterday: boolean;
   // hard cardio already logged today
   hardToday: boolean;
+  // the week's runs as they stand after any changes, weekday to session.
+  // the fixed PLANNED_RUN is the fallback
+  plan?: Record<number, SessionId | null>;
 };
 
 export type Fit = { ok: boolean; note: string; machine: Machine };
@@ -742,8 +745,9 @@ export function pickForToday(
   const remaining: SessionId[] = WEEKLY.filter((id) => !done.includes(id));
   // the planned run for today leads. a run missed earlier in the week
   // comes next, so it can be caught up on a free day. then the rest.
-  const planned = PLANNED_RUN[ctx.weekday] ?? null;
-  const missed = Object.entries(PLANNED_RUN)
+  const week = ctx.plan ?? PLANNED_RUN;
+  const planned = week[ctx.weekday] ?? null;
+  const missed = Object.entries(week)
     .filter(([d, id]) => Number(d) < ctx.weekday && id && remaining.includes(id))
     .map(([, id]) => id as SessionId);
   const fallback: SessionId[] = ["intervals", "strides", "easy", "long"];

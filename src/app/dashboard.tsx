@@ -6,7 +6,6 @@ import { formatRxReps } from "@/lib/display/reps";
 import { preferredCooldown } from "@/lib/program/cooldowns";
 import { StartDayButton, StartOtherDayButton } from "./dashboard-start-button";
 import { TonightCardio } from "./tonight-cardio";
-import { DayOrderControl } from "./day-order-control";
 import { normalizeOrder, type DayBlock } from "@/lib/program/day-order";
 import {
   addDays,
@@ -19,7 +18,6 @@ import {
   buildSession,
   DEFAULT_RUN_PROFILE,
   MACHINES_FOR,
-  PLANNED_RUN,
   pickForToday,
   SESSION_TITLES,
   SHORT_TITLES,
@@ -30,6 +28,9 @@ import { EveningMobility, type MobilityStatus } from "./evening-mobility";
 import { suggestedFlow } from "@/lib/program/mobility";
 import { defaultWarmup } from "@/lib/program/warmups";
 import { Horizon } from "@/components/horizon";
+import { CORE_BY_WEEKDAY, coreByLetter, resolveDay, type DayOverride } from "@/lib/program/effective";
+import { WeekRail, type RailDay } from "./week-rail";
+import { DaySwaps, type SwapOptions } from "./day-swaps";
 
 type SessionRow = {
   id: string;
@@ -65,7 +66,7 @@ type ActivePlan = {
   }>;
 };
 
-type PlanDay = ActivePlan["plan_weeks"][number]["plan_days"][number];
+export type PlanDay = ActivePlan["plan_weeks"][number]["plan_days"][number];
 
 type CorePlan = {
   id: string;
@@ -140,9 +141,28 @@ export async function Dashboard({ userId }: Props) {
   const planDays = (activePlan?.plan_weeks ?? [])
     .flatMap((w) => w.plan_days)
     .sort((a, b) => a.day_number - b.day_number);
-  const todayDay = planDays.find((d) => d.day_number === local.weekday) ?? null;
-  const tomorrowDay =
-    planDays.find((d) => d.day_number === nextWeekday(local.weekday)) ?? null;
+  // the week's changes (a lift borrowed, a rest, another run) and the
+  // core plan, so every date resolves to what it actually holds
+  const sundayIso = addDays(mondayIso, 6);
+  const [{ data: overrideRows }, corePlan, templates] = await Promise.all([
+    supabase
+      .from("day_overrides")
+      .select("on_date, plan_day_id, rest, run, core_day_id, core_off")
+      .eq("user_id", userId)
+      .gte("on_date", mondayIso)
+      .lte("on_date", addDays(sundayIso, 1))
+      .returns<DayOverride[]>(),
+    loadCorePlan(supabase, userId),
+    loadTemplates(supabase, userId),
+  ]);
+  const overrides = new Map((overrideRows ?? []).map((o) => [o.on_date, o]));
+  const coreDays = corePlan?.days ?? [];
+  const resolve = (iso: string, weekday: number) => resolveDay(iso, weekday, planDays, coreDays, overrides.get(iso), templates);
+  const tomorrowIso = addDays(local.iso, 1);
+  const effToday = resolve(local.iso, local.weekday);
+  const effTomorrow = resolve(tomorrowIso, nextWeekday(local.weekday));
+  const todayDay = effToday.lift;
+  const tomorrowDay = effTomorrow.lift;
 
   const profileOf = (d: PlanDay | null): DayProfile | null =>
     d
@@ -154,11 +174,12 @@ export async function Dashboard({ userId }: Props) {
   const todayProfile = profileOf(todayDay);
   const tomorrowProfile = profileOf(tomorrowDay);
 
-  const todaySession = todayDay
-    ? sessions.find(
-        (s) => s.plan_day_id === todayDay.id && sessionDay(s) === local.iso,
-      ) ?? null
-    : null;
+  // today's lift, or a workout you built yourself today
+  const todaySession =
+    (todayDay ? sessions.find((s) => s.plan_day_id === todayDay.id && sessionDay(s) === local.iso) : null) ??
+    sessions.find((s) => !s.plan_day_id && sessionDay(s) === local.iso) ??
+    null;
+  const ownWorkout = !!todaySession && !todaySession.plan_day_id;
   const openSession = sessions.find((s) => !s.finished_at) ?? null;
 
   // a week of cardio, plus the day before monday so tuesday can see it
@@ -180,23 +201,18 @@ export async function Dashboard({ userId }: Props) {
     );
   const hardOn = (day: string) =>
     (cardioRows ?? []).some((r) => r.logged_on === day && sessionOf(r) === "intervals");
+  const runPlan = Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((d) => [d, resolve(addDays(mondayIso, d - 1), d).run])) as Record<number, SessionId | null>;
   const running = pickForToday(cardioWeek.map(sessionOf), {
     today: todayProfile,
     tomorrow: tomorrowProfile,
     weekday: local.weekday,
     hardYesterday: hardOn(yesterday) || metconOn(yesterday),
     hardToday: hardOn(local.iso),
+    plan: runPlan,
   });
   const longMinutes = await loadLongMinutes(userId);
 
-  const core = await loadCore(supabase, userId, local.iso, local.weekday, mondayIso);
-
-  // which plan days have a session this week (mon to today)
-  const doneThisWeek = new Set(
-    sessions
-      .filter((s) => s.plan_day_id && sessionDay(s) >= mondayIso)
-      .map((s) => s.plan_day_id as string),
-  );
+  const core = corePlan ? await loadCore(supabase, userId, local.iso, local.weekday, mondayIso, corePlan, effToday.core, overrides) : null;
 
   type RoutineKind = "warmup" | "cooldown" | "cardio" | "mobility";
   const { data: routineRows } = await supabase
@@ -211,7 +227,7 @@ export async function Dashboard({ userId }: Props) {
   // a morning at the gym: a lift, a run, or both. the warm-up and the
   // stretch bracket it either way
   const liftingDay = !!todayDay && todayProfile?.kind !== "core";
-  const runPlanned = !!PLANNED_RUN[local.weekday];
+  const runPlanned = !!effToday.run;
   const runToday = runPlanned || cardioTonight.length > 0;
   const gymDay = liftingDay || runPlanned;
   const dayKind = todayProfile?.kind ?? "other";
@@ -227,7 +243,7 @@ export async function Dashboard({ userId }: Props) {
   const blockSteps: Record<DayBlock, Array<{ key: string; show: boolean; done: boolean }>> = {
     strength: [
       { key: "warmup", show: gymDay, done: !!routine("warmup") },
-      { key: "workout", show: !!todayDay || !runPlanned, done: !!todaySession?.finished_at },
+      { key: "workout", show: !!todayDay || !runPlanned || ownWorkout, done: !!todaySession?.finished_at },
     ],
     core: [{ key: "core", show: !!core, done: !!core?.doneToday }],
     // no run planned and nothing missed: the walk is there if you want it,
@@ -256,7 +272,7 @@ export async function Dashboard({ userId }: Props) {
   const doneIds = cardioWeek.map(sessionOf);
   const weekCardio: WeekCardioDay[] = [1, 2, 3, 4, 5, 6, 7].map((d) => {
     const iso = addDays(mondayIso, d - 1);
-    const planned = PLANNED_RUN[d] ?? null;
+    const planned = resolve(iso, d).run;
     const logs = cardioWeek.filter((r) => r.logged_on === iso);
     const log = logs.find((r) => sessionOf(r) !== "walk") ?? logs[0] ?? null;
     const logged = log ? { session: sessionOf(log), minutes: log.minutes, km: log.km ?? null } : null;
@@ -286,6 +302,36 @@ export async function Dashboard({ userId }: Props) {
   });
   const tomorrowRun = weekCardio.find((w) => w.weekday === nextWeekday(local.weekday)) ?? null;
 
+  // the rail: seven days, what each holds, what's done
+  const liftDoneOn = (iso: string) => sessions.some((x) => x.finished_at && sessionDay(x) === iso && x.plan_day_id && planDays.some((d) => d.id === x.plan_day_id));
+  const coreDoneOn = (iso: string) => sessions.some((x) => x.finished_at && sessionDay(x) === iso && x.plan_day_id && coreDays.some((d) => d.id === x.plan_day_id));
+  const railDays: RailDay[] = [1, 2, 3, 4, 5, 6, 7].map((d) => {
+    const iso = addDays(mondayIso, d - 1);
+    const eff = resolve(iso, d);
+    const ran = cardioWeek.some((r) => r.logged_on === iso && sessionOf(r) !== "walk");
+    return {
+      iso,
+      weekday: d,
+      lift: eff.lift ? formatDayLabel(eff.lift.day_number, eff.lift.name).name : null,
+      run: eff.run ? SHORT_TITLES[eff.run] : null,
+      core: eff.core ? (eff.core.name ?? "Core").replace(/^core\s+/i, "").split(",")[0] : null,
+      changed: eff.changed,
+      liftDone: liftDoneOn(iso),
+      runDone: ran,
+      coreDone: coreDoneOn(iso),
+      today: iso === local.iso,
+      past: iso < local.iso,
+    };
+  });
+  const swapOptions: SwapOptions = {
+    date: local.iso,
+    lifts: planDays.map((d) => ({ id: d.id, name: formatDayLabel(d.day_number, d.name).name, weekday: d.day_number })),
+    templates: templates.map((t) => ({ id: t.id, name: t.name ?? "Template" })),
+    cores: coreDays.map((d) => ({ id: d.id, name: d.name ?? `Day ${d.day_number}` })),
+    current: { liftId: todayDay?.id ?? null, run: effToday.run, coreId: effToday.core?.id ?? null },
+    liftStarted: !!todaySession,
+  };
+
   const cardioLine =
     cardioTonight.length > 0
       ? `${SESSION_TITLES[cardioTonight[0].session]} logged${cardioTonight[0].km ? `, ${Number(cardioTonight[0].km).toFixed(1)} km` : ""}`
@@ -314,12 +360,12 @@ export async function Dashboard({ userId }: Props) {
           }
         : null;
     if (key === "workout")
-      return !todayDay && runPlanned
+      return !todayDay && runPlanned && !ownWorkout
         ? null
         : {
         key,
-        title: todayDay ? "Workout" : "Rest",
-        line: todayDay ? `${formatDayLabel(todayDay.day_number, todayDay.name).name}, ${todayDay.plan_day_exercises.length} exercises` : "Nothing planned",
+        title: todayDay || ownWorkout ? "Workout" : "Rest",
+        line: ownWorkout ? "Your own workout" : todayDay ? `${formatDayLabel(todayDay.day_number, todayDay.name).name}, ${todayDay.plan_day_exercises.length} exercises` : "Nothing planned",
         state: stateOf("workout"),
         href: sessionHref,
         minutes: workoutMinutes,
@@ -396,6 +442,8 @@ export async function Dashboard({ userId }: Props) {
         <Horizon />
       </header>
 
+      {activePlan && <WeekRail days={railDays} />}
+
       {openSession && openSession.id !== todaySession?.id && openSession.id !== core?.openToday?.id && (
         <Link
           href={`/log/${openSession.id}`}
@@ -418,8 +466,8 @@ export async function Dashboard({ userId }: Props) {
           minutes={morningMinutes}
           todayDay={todayDay}
           todaySession={todaySession}
-          savedOrder={savedOrder}
-          title={todayDay ? formatDayLabel(todayDay.day_number, todayDay.name).name : runPlanned ? `${SESSION_TITLES[PLANNED_RUN[local.weekday]!]} day` : "Rest day"}
+          title={ownWorkout ? "Your own workout" : todayDay ? formatDayLabel(todayDay.day_number, todayDay.name).name : effToday.run ? `${SESSION_TITLES[effToday.run]} day` : "Rest day"}
+          swaps={swapOptions}
           tomorrow={tomorrowDay ? formatDayLabel(tomorrowDay.day_number, tomorrowDay.name).name : tomorrowRun?.planned ? SESSION_TITLES[tomorrowRun.planned] : "Rest day"}
         />
       )}
@@ -443,14 +491,6 @@ export async function Dashboard({ userId }: Props) {
 
       {activePlan && (eveningNow() || todaySession?.finished_at) && (
         <TomorrowCard day={tomorrowDay} run={tomorrowRun} />
-      )}
-
-      {activePlan && planDays.length > 0 && (
-        <WeekStrip
-          days={planDays}
-          todayNumber={local.weekday}
-          done={doneThisWeek}
-        />
       )}
 
       <RecentSessions sessions={sessions.filter((s) => s.finished_at).slice(0, 5)} />
@@ -481,18 +521,18 @@ export function MorningCard({
   minutes,
   todayDay,
   todaySession,
-  savedOrder,
   title,
   tomorrow,
+  swaps,
 }: {
   steps: Array<{ key: string; title: string; line: string; state: StepState; href: string | null; minutes: number }>;
   cta: { label: string; href?: string; startDayId?: string; done?: boolean };
   minutes: number;
   todayDay: PlanDay | null;
   todaySession: SessionRow | null;
-  savedOrder: DayBlock[];
   title: string;
   tomorrow: string;
+  swaps?: SwapOptions;
 }) {
   const hours = Math.floor(minutes / 60);
   const mins = minutes % 60;
@@ -519,9 +559,10 @@ export function MorningCard({
                 {st.minutes > 0 && <span className={`num shrink-0 text-[15px] ${st.state === "later" ? "text-(--faint)" : "text-(--muted)"}`}>{st.minutes} min</span>}
               </>
             );
-            const cls = `flex min-h-[52px] items-center gap-3 py-2 ${st.state === "now" ? "text-(--foreground)" : ""}`;
+            const cls = `flex min-h-[52px] min-w-0 flex-1 items-center gap-3 py-2 ${st.state === "now" ? "text-(--foreground)" : ""}`;
+            const swapKind = st.key === "workout" ? "workout" : st.key === "cardio" ? "cardio" : st.key === "core" ? "core" : null;
             return (
-              <li key={st.key}>
+              <li key={st.key} className="flex items-center gap-1">
                 {st.href ? (
                   <Link href={st.href} className={cls}>
                     {inner}
@@ -529,9 +570,44 @@ export function MorningCard({
                 ) : (
                   <div className={cls}>{inner}</div>
                 )}
+                {swaps && swapKind && st.state !== "done" && <DaySwaps kind={swapKind} options={swaps} />}
               </li>
             );
           })}
+          {swaps && !steps.some((st) => st.key === "workout") && (
+            <li className="flex items-center gap-1">
+              <div className="flex min-h-[52px] min-w-0 flex-1 items-center gap-3 py-2">
+                <StepMark state="later" />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[16px] font-semibold leading-tight text-(--muted)">No lift</span>
+                  <span className="block text-[14px] text-(--muted)">Add one if the legs say so</span>
+                </span>
+              </div>
+              <DaySwaps kind="workout" options={swaps} />
+            </li>
+          )}
+          {swaps && !steps.some((st) => st.key === "cardio") && (
+            <li className="flex items-center gap-1">
+              <div className="flex min-h-[52px] min-w-0 flex-1 items-center gap-3 py-2">
+                <StepMark state="later" />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[16px] font-semibold leading-tight text-(--muted)">No run</span>
+                </span>
+              </div>
+              <DaySwaps kind="cardio" options={swaps} />
+            </li>
+          )}
+          {swaps && !steps.some((st) => st.key === "core") && (
+            <li className="flex items-center gap-1">
+              <div className="flex min-h-[52px] min-w-0 flex-1 items-center gap-3 py-2">
+                <StepMark state="later" />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[16px] font-semibold leading-tight text-(--muted)">No core</span>
+                </span>
+              </div>
+              <DaySwaps kind="core" options={swaps} />
+            </li>
+          )}
           <li className="flex min-h-[44px] items-center gap-3 py-2 text-(--faint)">
             <span className="flex h-6 w-6 shrink-0 items-center justify-center">
               <span className="h-1.5 w-1.5 rounded-full border border-current" />
@@ -570,21 +646,6 @@ export function MorningCard({
         </details>
       )}
 
-      <details className="group border-t border-(--border)">
-        <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between px-5 text-[14px] font-semibold text-(--muted) [&::-webkit-details-marker]:hidden">
-          Change today
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="transition-transform group-open:rotate-180" aria-hidden>
-            <path d="M6 9l6 6 6-6" />
-          </svg>
-        </summary>
-        <div className="space-y-3 px-5 pb-4 text-[14px] text-(--muted)">
-          <div className="flex items-center justify-between gap-3">
-            <span>Order of the day</span>
-            <DayOrderControl order={savedOrder} />
-          </div>
-          <p>Another day&rsquo;s workout is under Other days, below the week.</p>
-        </div>
-      </details>
     </section>
   );
 }
@@ -797,7 +858,7 @@ function previewItems(day: PlanDay) {
 
 // the day's exercises grouped as they'll be done, with the plan's notes,
 // so you can see what's coming without starting anything
-function DayExerciseList({ day }: { day: PlanDay }) {
+export function DayExerciseList({ day }: { day: PlanDay }) {
   const ordered = previewItems(day);
   // consecutive exercises with the same letter are one superset
   const groups: Array<{ letter: string | null; items: typeof ordered }> = [];
@@ -850,105 +911,6 @@ function greeting() {
   if (hour < 11) return "Good morning";
   if (hour < 17) return "Good afternoon";
   return "Good evening";
-}
-
-function WeekStrip({
-  days,
-  todayNumber,
-  done,
-}: {
-  days: PlanDay[];
-  todayNumber: number;
-  done: Set<string>;
-}) {
-  return (
-    <section className="space-y-3">
-      <div className="flex items-baseline justify-between px-1">
-        <h2 className="display text-[22px]">This week</h2>
-      </div>
-      <ul className="grid grid-cols-7 gap-1.5">
-        {[1, 2, 3, 4, 5, 6, 7].map((n) => {
-          const d = days.find((x) => x.day_number === n);
-          const label = formatDayLabel(n, d?.name);
-          const isToday = n === todayNumber;
-          const isDone = d ? done.has(d.id) : false;
-          const past = n < todayNumber;
-          return (
-            <li key={n}>
-              <div
-                className={`flex h-[68px] flex-col items-center justify-center gap-1 rounded-xl text-center ${
-                  isToday
-                    ? "bg-(--accent-soft) ring-1 ring-(--accent-line)"
-                    : "bg-(--surface)"
-                }`}
-              >
-                <span className={`text-[12px] font-semibold ${isToday ? "text-(--accent)" : "text-(--muted)"}`}>
-                  {label.weekdayShort.slice(0, 2)}
-                </span>
-                <span
-                  aria-label={isDone ? "done" : d ? (past ? "not logged" : "planned") : "rest"}
-                  className={`flex h-6 w-6 items-center justify-center rounded-full ${
-                    isDone
-                      ? "bg-(--ok) text-(--surface)"
-                      : d
-                        ? past
-                          ? "border-2 border-(--border) opacity-50"
-                          : "border-2 border-(--border)"
-                        : ""
-                  }`}
-                >
-                  {isDone ? (
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M5 12.5l4.5 4.5L19 7.5" />
-                    </svg>
-                  ) : !d ? (
-                    <span className="h-1 w-1 rounded-full bg-(--faint)" />
-                  ) : null}
-                </span>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-      <details className="card group overflow-hidden">
-        <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between px-4 font-semibold">
-          Other days
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="text-(--muted) transition-transform group-open:rotate-180" aria-hidden>
-            <path d="M6 9l6 6 6-6" />
-          </svg>
-        </summary>
-      <ul className="divide-y divide-(--border) border-t border-(--border)">
-        {days
-          .filter((d) => d.day_number !== todayNumber)
-          .map((d) => {
-            const label = formatDayLabel(d.day_number, d.name);
-            return (
-              <li key={d.id}>
-                <details className="group/day">
-                  <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 px-4 py-2 [&::-webkit-details-marker]:hidden">
-                    <div className="min-w-0 flex-1">
-                      <span className="mr-2 text-[13px] font-semibold text-(--muted)">
-                        {label.weekdayShort}
-                      </span>
-                      <span className="font-medium">{label.name}</span>
-                    </div>
-                    <span className="text-[13px] font-semibold text-(--muted) group-open/day:hidden">Preview</span>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="text-(--muted) transition-transform group-open/day:rotate-180" aria-hidden>
-                      <path d="M6 9l6 6 6-6" />
-                    </svg>
-                  </summary>
-                  <div className="space-y-3 px-4 pb-4">
-                    <DayExerciseList day={d} />
-                    <StartOtherDayButton dayId={d.id} label={`Start ${label.name}`} />
-                  </div>
-                </details>
-              </li>
-            );
-          })}
-      </ul>
-      </details>
-    </section>
-  );
 }
 
 function RecentSessions({ sessions }: { sessions: SessionRow[] }) {
@@ -1023,19 +985,12 @@ type CoreInfo = {
   reason: string;
 };
 
-// which core day belongs to which weekday (1 = Monday). C carries the
-// hanging skill work on the pull day and friday, B the dragon flags, A
-// is the leg-light one for the day after squats, D is the short floor
-// set after the long run. sunday is the mobility session, no core.
-const CORE_BY_WEEKDAY: Record<number, string | null> = { 1: "C", 2: "B", 3: "A", 4: "D", 5: "C", 6: "B", 7: null };
+type CoreDay = CorePlan["plan_weeks"][number]["plan_days"][number];
 
-async function loadCore(
+async function loadCorePlan(
   supabase: Awaited<ReturnType<typeof createClient>>,
   userId: string,
-  todayIso: string,
-  weekday: number,
-  mondayIso: string,
-): Promise<CoreInfo | null> {
+): Promise<{ plan: CorePlan; days: CoreDay[] } | null> {
   const { data: plans } = await supabase
     .from("workout_plans")
     .select("id, name, plan_weeks ( plan_days ( id, day_number, name, plan_day_exercises ( exercises ( name ) ) ) )")
@@ -1046,10 +1001,44 @@ async function loadCore(
     .returns<CorePlan[]>();
   const plan = plans?.[0];
   if (!plan) return null;
-  const days = plan.plan_weeks
-    .flatMap((w) => w.plan_days)
-    .sort((a, b) => a.day_number - b.day_number);
+  const days = plan.plan_weeks.flatMap((w) => w.plan_days).sort((a, b) => a.day_number - b.day_number);
   if (days.length === 0) return null;
+  return { plan, days };
+}
+
+// your own saved workouts: the days of a plan called Templates
+async function loadTemplates(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  userId: string,
+): Promise<PlanDay[]> {
+  const { data } = await supabase
+    .from("workout_plans")
+    .select(
+      `id,
+       plan_weeks ( plan_days ( id, day_number, name,
+         plan_day_exercises ( id, order_index, notes, prescribed_sets, prescribed_reps,
+           exercise:exercises ( name ) ) ) )`,
+    )
+    .eq("owner_id", userId)
+    .ilike("name", "templates")
+    .limit(1)
+    .returns<Array<{ id: string; plan_weeks: Array<{ plan_days: PlanDay[] }> }>>();
+  const plan = data?.[0];
+  if (!plan) return [];
+  return plan.plan_weeks.flatMap((w) => w.plan_days).sort((a, b) => a.day_number - b.day_number);
+}
+
+async function loadCore(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  userId: string,
+  todayIso: string,
+  weekday: number,
+  mondayIso: string,
+  corePlan: { plan: CorePlan; days: CoreDay[] },
+  effective: CoreDay | null,
+  overrides: Map<string, DayOverride>,
+): Promise<CoreInfo | null> {
+  const { plan, days } = corePlan;
 
   const { data: last } = await supabase
     .from("workout_sessions")
@@ -1063,7 +1052,7 @@ async function loadCore(
     .limit(1)
     .maybeSingle();
 
-  const nameOf = (d: (typeof days)[number]) => d.name ?? `Day ${d.day_number}`;
+  const nameOf = (d: CoreDay) => d.name ?? `Day ${d.day_number}`;
   const lastDay = last ? days.find((d) => d.id === last.plan_day_id) : null;
   const startedToday =
     !!last && !!lastDay && localToday(new Date(last.started_at)).iso === todayIso;
@@ -1071,14 +1060,12 @@ async function loadCore(
   const openToday =
     startedToday && !last?.finished_at ? { id: last!.id as string, name: nameOf(lastDay!) } : null;
 
-  // each weekday has its core day. a swap earlier in the week shifts the
-  // rest: a day already done this week isn't offered again while one
-  // that was planned and skipped is still owed. fall back to rotating if
-  // the plan's names don't carry letters.
-  const letter = CORE_BY_WEEKDAY[weekday];
-  if (!letter && !startedToday) return null;
-  const byLetterOf = (l: string | null | undefined) =>
-    l ? days.find((d) => new RegExp(`^core\\s+${l}\\b`, "i").test(d.name ?? "")) : undefined;
+  // no core today (sunday, or switched off) unless one is already going
+  if (!effective && !startedToday) return null;
+
+  // a core done earlier in the week isn't offered again while one that
+  // was planned and skipped is still owed. a core you chose by hand for
+  // today is taken as is.
   const { data: weekRows } = await supabase
     .from("workout_sessions")
     .select("plan_day_id, started_at")
@@ -1090,25 +1077,18 @@ async function loadCore(
     .gte("started_at", `${mondayIso}T00:00:00`)
     .lt("started_at", `${todayIso}T00:00:00`);
   const doneThisWeek = new Set((weekRows ?? []).map((r) => r.plan_day_id as string));
-  const planned = byLetterOf(letter);
-  // the week's remaining letters from today on, then the ones already
-  // passed: whichever hasn't been done yet comes first
+  const chosenByHand = !!overrides.get(todayIso)?.core_day_id;
   const owed = [...Array.from({ length: 7 - weekday + 1 }, (_, i) => weekday + i), ...Array.from({ length: weekday - 1 }, (_, i) => i + 1)]
-    .map((d) => byLetterOf(CORE_BY_WEEKDAY[d]))
-    .filter((d): d is NonNullable<typeof d> => !!d && !doneThisWeek.has(d.id));
-  const shifted = planned && doneThisWeek.has(planned.id) ? owed.find((d) => d.id !== planned.id) : undefined;
-  const byLetter = shifted ?? planned;
-  const lastIdx = lastDay ? days.findIndex((d) => d.id === lastDay.id) : -1;
-  const order = days.map((_, i) => days[(lastIdx + 1 + i) % days.length]);
-  const pick = byLetter ?? order[0];
+    .map((d) => coreByLetter(days, CORE_BY_WEEKDAY[d]))
+    .filter((d): d is CoreDay => !!d && !doneThisWeek.has(d.id));
+  const shifted = effective && !chosenByHand && doneThisWeek.has(effective.id) ? owed.find((d) => d.id !== effective.id) : undefined;
+  const pick = shifted ?? effective ?? lastDay ?? days[0];
   const dayName = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][weekday];
   const reason = shifted
-    ? `${nameOf(planned!)} is ${dayName}'s core day, but you did it earlier this week. ${nameOf(shifted)} is still owed.`
-    : byLetter
-      ? `${nameOf(byLetter)} is ${dayName}'s core day.`
-      : lastDay
-        ? `Next in the rotation after ${nameOf(lastDay)}.`
-        : "Start the rotation with A.";
+    ? `${nameOf(effective!)} is ${dayName}'s core day, but you did it earlier this week. ${nameOf(shifted)} is still owed.`
+    : chosenByHand
+      ? "Your pick for today."
+      : `${nameOf(pick)} is ${dayName}'s core day.`;
   const others = days.filter((d) => d.id !== pick.id).map((d) => ({ id: d.id, name: nameOf(d) }));
 
   return {

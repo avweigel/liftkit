@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 
 const TABS = [
   { href: "/", label: "Today", icon: TodayIcon, match: (p: string) => p === "/" },
-  { href: "/plans", label: "Plans", icon: PlansIcon, match: (p: string) => p.startsWith("/plans") },
+  { href: "/week", label: "Week", icon: WeekIcon, match: (p: string) => p.startsWith("/week") || p.startsWith("/day/") },
   { href: "/exercises", label: "Progress", icon: ProgressIcon, match: (p: string) => p.startsWith("/exercises") },
   { href: "/settings", label: "Settings", icon: SettingsIcon, match: (p: string) => p.startsWith("/settings") },
 ] as const;
@@ -70,11 +70,12 @@ function TodayIcon({ active }: IconProps) {
   );
 }
 
-function PlansIcon({ active }: IconProps) {
+// seven columns, the rail
+function WeekIcon({ active }: IconProps) {
   return (
     <svg {...base}>
-      <rect x="4" y="4.5" width="16" height="15" rx="3" fill={active ? "currentColor" : "none"} fillOpacity={active ? 0.15 : 0} />
-      <path d="M8 9h8M8 12.5h8M8 16h5" />
+      <rect x="3.5" y="5" width="17" height="14" rx="3" fill={active ? "currentColor" : "none"} fillOpacity={active ? 0.15 : 0} />
+      <path d="M3.5 10h17M9 10v9M15 10v9" />
     </svg>
   );
 }

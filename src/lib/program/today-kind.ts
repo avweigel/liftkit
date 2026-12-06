@@ -8,6 +8,7 @@ type Supabase = Awaited<ReturnType<typeof createClient>>;
 type PlanDays = {
   plan_weeks: Array<{
     plan_days: Array<{
+      id: string;
       day_number: number;
       name: string | null;
       plan_day_exercises: Array<{ exercise: { name: string } | null }>;
@@ -30,13 +31,19 @@ export async function todayKind(
   if (!planId) return { kind: "other", dayName: null };
   const { data: plan } = await supabase
     .from("workout_plans")
-    .select("plan_weeks ( plan_days ( day_number, name, plan_day_exercises ( exercise:exercises ( name ) ) ) )")
+    .select("plan_weeks ( plan_days ( id, day_number, name, plan_day_exercises ( exercise:exercises ( name ) ) ) )")
     .eq("id", planId)
     .maybeSingle()
     .returns<PlanDays>();
-  const day = (plan?.plan_weeks ?? [])
-    .flatMap((w) => w.plan_days)
-    .find((d) => d.day_number === localToday().weekday);
+  const { iso, weekday } = localToday();
+  const { data: ov } = await supabase
+    .from("day_overrides")
+    .select("plan_day_id, rest")
+    .eq("user_id", userId)
+    .eq("on_date", iso)
+    .maybeSingle();
+  const days = (plan?.plan_weeks ?? []).flatMap((w) => w.plan_days);
+  const day = ov?.rest ? null : ov?.plan_day_id ? (days.find((d) => d.id === ov.plan_day_id) ?? days.find((d) => d.day_number === weekday)) : days.find((d) => d.day_number === weekday);
   if (!day) return { kind: "other", dayName: null };
   const profileOf = classifyDay(
     day.name,
@@ -64,7 +71,9 @@ export async function routineStatus(
 // short one either way
 export async function runToday(supabase: Supabase, userId: string): Promise<boolean> {
   const { iso, weekday } = localToday();
-  if (PLANNED_RUN[weekday]) return true;
+  const { data: ov } = await supabase.from("day_overrides").select("run").eq("user_id", userId).eq("on_date", iso).maybeSingle();
+  const planned = ov?.run == null ? PLANNED_RUN[weekday] : ov.run !== "none";
+  if (planned) return true;
   const { data } = await supabase
     .from("cardio_logs")
     .select("id")
