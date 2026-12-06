@@ -1,6 +1,7 @@
 import type { createClient } from "@/lib/supabase/server";
 import { classifyDay, type DayKind } from "@/lib/program/day-profile";
 import { localToday } from "@/lib/local-date";
+import { PLANNED_RUN } from "@/lib/program/running";
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 
@@ -57,4 +58,18 @@ export async function routineStatus(
     .eq("kind", kind)
     .maybeSingle();
   return (data?.status as "done" | "skipped" | undefined) ?? null;
+}
+
+// a run this morning, planned or already logged: the cooldown is the
+// short one either way
+export async function runToday(supabase: Supabase, userId: string): Promise<boolean> {
+  const { iso, weekday } = localToday();
+  if (PLANNED_RUN[weekday]) return true;
+  const { data } = await supabase
+    .from("cardio_logs")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("logged_on", iso)
+    .limit(1);
+  return (data?.length ?? 0) > 0;
 }

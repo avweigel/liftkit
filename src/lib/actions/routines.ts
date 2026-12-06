@@ -5,8 +5,9 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { localToday } from "@/lib/local-date";
 
-// cardio is only ever skipped here: the "not today" on the suggestion
-const kindSchema = z.enum(["warmup", "cooldown", "cardio"]);
+// cardio is only ever skipped here: the "not today" on the suggestion.
+// mobility is the optional evening, done (with which flow) or skipped
+const kindSchema = z.enum(["warmup", "cooldown", "cardio", "mobility"]);
 const markSchema = z.object({
   kind: kindSchema,
   status: z.enum(["done", "skipped"]).default("done"),

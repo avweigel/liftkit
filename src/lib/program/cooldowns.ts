@@ -74,76 +74,65 @@ const WALKS: CooldownItem[] = [
   },
 ];
 
-// the daily flexibility dose. static holds belong after training, so this
-// is where they live: 15 minutes matched to what the day loaded. Thursday
-// builds range, these keep it. each one starts standing at the stall bars
-// (the bottom rung stands in for a bench or a step), then the mat in front
-// of them, and never comes back up.
+// the stretch at the end of the morning: ten minutes after a lift-only
+// day, five after a run, and nothing for the wrist (it flares). stall
+// bars first, then the mat in front of them, never back up. the real
+// flexibility work lives in the sunday session and the evenings at home.
 const STRETCHES: CooldownItem[] = [
   {
-    id: "stretch-lower-15",
-    name: "Lower body, 15 min",
-    dose: "15 min",
-    detail: "Stall bars, then the mat in front of them. Hips, hamstrings, adductors, ankles.",
+    id: "stretch-lower-10",
+    name: "Lower body, 10 min",
+    dose: "10 min",
+    detail: "Stall bars, then the mat. Hamstrings, hip flexors, glutes, adductors.",
     tags: "stretch mobility legs hips hamstrings flexibility",
     bring: "Mat",
     steps: [
       ...at("Stall bars", [
-        ...sides("Hamstring on the bars", 60, "Heel on a rung, hips square, fold"),
-        { label: "Calf on the bottom rung", seconds: 60, sub: "Both feet, heels dropped" },
-        ...sides("Couch stretch at the bars", 90, "Back foot on the bottom rung, knee on the mat, ribs down, glute squeezed"),
-      ]),
-      ...at("Mat", [
-        ...sides("Pigeon", 90),
-        ...sides("Seated twist", 45),
-        { label: "Straddle, chest forward", seconds: 60 },
-        { label: "Ankle rocks, kneeling", seconds: 60, sub: "Knee over the toes, heel down" },
-        { label: "90/90 breathing", seconds: 60, sub: "On your back, long exhales" },
-      ]),
-    ],
-  },
-  {
-    id: "stretch-upper-15",
-    name: "Upper body, 15 min",
-    dose: "15 min",
-    detail: "Stall bars, then the mat. Lats, pecs, thoracic, triceps, forearm, wrists. The wrist pieces are the second dose of the day.",
-    tags: "stretch mobility shoulders chest back wrist flexibility",
-    bring: "Mat, ball",
-    steps: [
-      ...at("Stall bars", [
-        ...sides("Lat stretch on the bars", 60, "Grip high, hips back, chest through"),
-        { label: "Pec opener on the bars", seconds: 90, sub: "Face away, hands on a bar above the shoulders, step forward" },
-        ...sides("Overhead tricep stretch", 30, "Standing, elbow by the ear"),
-      ]),
-      ...at("Mat", [
-        ...sides("Thoracic rotation on all fours", 45),
-        { label: "Puppy pose", seconds: 60 },
-        ...sides("Wrist flexor stretch", 45, "Kneeling, fingers pointing back"),
-        ...sides("Wrist extensor stretch", 45, "Backs of the hands down"),
-        ...sides("Forearm and thenar release", 60, "Ball"),
-        { label: "90/90 breathing", seconds: 60, sub: "On your back, long exhales" },
-      ]),
-    ],
-  },
-  {
-    id: "stretch-run-15",
-    name: "After the run, 15 min",
-    dose: "15 min",
-    detail: "Stall bars, then the mat. What running tightens: calves, ankles, hip flexors, hamstrings. After the run, not before.",
-    tags: "stretch mobility run calves hips flexibility",
-    bring: "Mat",
-    steps: [
-      ...at("Stall bars", [
-        ...sides("Calf on the bottom rung, straight knee", 45, "Ball of the foot on the rung, heel dropped"),
-        ...sides("Calf on the bottom rung, bent knee", 45),
-        ...sides("Hamstring on the bars", 60, "Heel on a rung, fold"),
-        ...sides("Couch stretch at the bars", 60, "Back foot on the bottom rung, knee on the mat, ribs down"),
+        ...sides("Hamstring on the bars", 45, "Heel on a rung, hips square, fold"),
+        ...sides("Couch stretch at the bars", 60, "Back foot on the bottom rung, knee on the mat, ribs down, glute squeezed"),
       ]),
       ...at("Mat", [
         ...sides("Pigeon", 60),
-        ...sides("Supine twist", 45),
-        { label: "90/90 breathing", seconds: 60, sub: "Long exhales" },
+        { label: "Straddle, chest forward", seconds: 60 },
+        ...sides("Seated twist", 30),
+        { label: "90/90 breathing", seconds: 45, sub: "On your back, long exhales" },
       ]),
+    ],
+  },
+  {
+    id: "stretch-upper-10",
+    name: "Upper body, 10 min",
+    dose: "10 min",
+    detail: "Stall bars, then the mat. Lats, pecs, thoracic, triceps. Nothing for the wrist.",
+    tags: "stretch mobility shoulders chest back flexibility",
+    bring: "Mat",
+    steps: [
+      ...at("Stall bars", [
+        ...sides("Lat stretch on the bars", 45, "Grip high, hips back, chest through"),
+        { label: "Pec opener on the bars", seconds: 60, sub: "Face away, hands on a bar above the shoulders, step forward" },
+        ...sides("Overhead tricep stretch", 30, "Standing, elbow by the ear"),
+      ]),
+      ...at("Mat", [
+        ...sides("Thoracic rotation on all fours", 40),
+        { label: "Puppy pose", seconds: 60, sub: "Forearms down if the wrist complains" },
+        ...sides("Thread the needle", 40),
+        { label: "90/90 breathing", seconds: 45, sub: "On your back, long exhales" },
+      ]),
+    ],
+  },
+  {
+    id: "stretch-run-5",
+    name: "After the run, 5 min",
+    dose: "5 min",
+    detail: "Calves and hip flexors at the bars, pigeon on the mat. The short one, because the run ate the time.",
+    tags: "stretch mobility run calves hips flexibility short",
+    bring: "Mat",
+    steps: [
+      ...at("Stall bars", [
+        ...sides("Calf on the bottom rung", 30, "Ball of the foot on the rung, heel dropped, knee straight then bent"),
+        ...sides("Couch stretch at the bars", 45, "Back foot on the bottom rung, knee on the mat, ribs down"),
+      ]),
+      ...at("Mat", [...sides("Pigeon", 45), { label: "90/90 breathing", seconds: 30, sub: "Long exhales" }]),
     ],
   },
 ];
@@ -202,22 +191,23 @@ const OTHER: CooldownItem[] = [
 
 const ALL = [...STRETCHES, ...WALKS, ...OTHER];
 
-// cooldown is mobility now, every day. you walk in and walk home, so a
-// treadmill walk after lifting is low value. the walks stay as swaps.
+// the stretch matches what the morning loaded. a day with a run gets the
+// short one whatever the lift was (the caller decides that, see
+// runDayCooldown). the walks stay as swaps.
 const PREFERRED: Record<DayKind, string> = {
-  squat: "stretch-lower-15",
-  hinge: "stretch-lower-15",
-  push: "stretch-upper-15",
-  pull: "stretch-upper-15",
-  arms: "stretch-upper-15",
-  // sunday: the run comes after the lifting, so this one waits for it
-  whole: "stretch-run-15",
+  squat: "stretch-lower-10",
+  hinge: "stretch-lower-10",
+  push: "stretch-upper-10",
+  pull: "stretch-upper-10",
+  arms: "stretch-upper-10",
+  whole: "stretch-run-5",
   metcon: "stretch-flow",
-  core: "stretch-flow",
-  // thursday settles inside the session
-  mobility: "stretch-flow",
-  other: "stretch-lower-15",
+  core: "stretch-lower-10",
+  mobility: "stretch-run-5",
+  other: "stretch-run-5",
 };
+
+export const RUN_DAY_COOLDOWN = "stretch-run-5";
 
 export function cooldownChoices(): CooldownItem[] {
   return ALL;
@@ -227,8 +217,8 @@ export function cooldownItem(id: string): CooldownItem | undefined {
   return ALL.find((c) => c.id === id);
 }
 
-export function preferredCooldown(kind: DayKind): CooldownItem {
-  return cooldownItem(PREFERRED[kind]) ?? WALKS[0];
+export function preferredCooldown(kind: DayKind, runToday = false): CooldownItem {
+  return cooldownItem(runToday ? RUN_DAY_COOLDOWN : PREFERRED[kind]) ?? WALKS[0];
 }
 
 export function cooldownSeconds(item: CooldownItem): number {

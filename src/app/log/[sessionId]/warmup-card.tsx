@@ -5,22 +5,12 @@ import type { DayKind } from "@/lib/program/day-profile";
 import { CardioTimer } from "./cardio-timer";
 import { PainScore } from "@/components/pain-score";
 import { StepList } from "@/components/step-list";
-import {
-  PULSE_MACHINES,
-  defaultWarmup,
-  timerSeconds,
-  withTransitions,
-  warmupChoices,
-  warmupItem,
-  type WarmupItem,
-  type WarmupSlot,
-} from "@/lib/program/warmups";
+import { defaultWarmup, timerSeconds, withTransitions, warmupChoices, warmupItem, type WarmupItem } from "@/lib/program/warmups";
 
-type Picks = { pulse: string; open: string };
-
-// swaps become the new default for that kind of day on this phone, and
-// check marks survive a refresh mid-workout. v2: the drill rounds are gone
-const prefKey = (kind: DayKind) => `liftkit.warmup.pref.v2.${kind}`;
+// a swap becomes the new default for that kind of day on this phone, and
+// the check mark survives a refresh mid-workout. v3: one timer, sun
+// salutations then your own targeted work
+const prefKey = (kind: DayKind) => `liftkit.warmup.pref.v3.${kind}`;
 const doneKey = (sessionId: string) => `liftkit.warmup.done.${sessionId}`;
 
 function readJson<T>(key: string): T | null {
@@ -38,19 +28,10 @@ function writeJson(key: string, value: unknown) {
   } catch {}
 }
 
-function defaultPicks(kind: DayKind): Picks {
-  const d = defaultWarmup(kind);
-  return { pulse: d.pulse.id, open: d.open.id };
-}
-
-function loadPicks(kind: DayKind): Picks {
-  const base = defaultPicks(kind);
-  const saved = readJson<Partial<Picks>>(prefKey(kind));
-  if (!saved) return base;
-  return {
-    pulse: saved.pulse && warmupItem("pulse", saved.pulse) ? saved.pulse : base.pulse,
-    open: saved.open && warmupItem("open", saved.open) ? saved.open : base.open,
-  };
+function loadPick(kind: DayKind): string {
+  const base = defaultWarmup(kind).open.id;
+  const saved = readJson<string>(prefKey(kind));
+  return saved && warmupItem(saved) ? saved : base;
 }
 
 export default function WarmupCard({
@@ -63,16 +44,11 @@ export default function WarmupCard({
   standalone?: boolean;
 }) {
   const [open, setOpen] = useState(true);
-  const [picks, setPicks] = useState<Picks>(() => loadPicks(kind));
+  const [pick, setPick] = useState<string>(() => loadPick(kind));
   const [done, setDone] = useState<Set<string>>(
     () => new Set(readJson<string[]>(doneKey(sessionId)) ?? []),
   );
-  const [swapping, setSwapping] = useState<string | null>(null);
-
-  const updatePicks = (next: Picks) => {
-    setPicks(next);
-    writeJson(prefKey(kind), next);
-  };
+  const [swapping, setSwapping] = useState(false);
 
   const updateDone = (next: Set<string>) => {
     setDone(next);
@@ -94,39 +70,21 @@ export default function WarmupCard({
     });
   };
 
-  const pulse = warmupItem("pulse", picks.pulse)!;
-  const opener = warmupItem("open", picks.open)!;
-  const complete = done.has("pulse") && done.has("open");
-  const totalMin = Math.round(((pulse.seconds ?? 0) + (opener.steps ? timerSeconds(opener.steps) : (opener.seconds ?? 0))) / 60) + 3;
+  const opener = warmupItem(pick)!;
+  const complete = done.has("open");
+  const totalMin = Math.round((opener.steps ? timerSeconds(opener.steps) : (opener.seconds ?? 0)) / 60);
+  const isDefault = pick === defaultWarmup(kind).open.id;
 
-  const isDefault = JSON.stringify(picks) === JSON.stringify(defaultPicks(kind));
-
-  const swap = (slot: WarmupSlot, id: string) => {
-    updatePicks({ ...picks, [slot]: id });
-    dropDone(slot);
-    setSwapping(null);
+  const swap = (id: string) => {
+    setPick(id);
+    writeJson(prefKey(kind), id);
+    if (done.has("open")) {
+      const next = new Set(done);
+      next.delete("open");
+      updateDone(next);
+    }
+    setSwapping(false);
   };
-
-  const dropDone = (key: string) => {
-    if (!done.has(key)) return;
-    const next = new Set(done);
-    next.delete(key);
-    updateDone(next);
-  };
-
-  const row = (slot: WarmupSlot, item: WarmupItem) => (
-    <WarmupRow
-      key={slot}
-      item={item}
-      done={done.has(slot)}
-      onToggle={() => toggle(slot)}
-      onFinishTimer={() => markDone(slot)}
-      swapOpen={swapping === slot}
-      onSwap={() => setSwapping(swapping === slot ? null : slot)}
-      choices={warmupChoices(slot).filter((c) => c.id !== item.id)}
-      onPick={(id) => swap(slot, id)}
-    />
-  );
 
   return (
     <section className={standalone ? "" : "card overflow-hidden"}>
@@ -137,7 +95,7 @@ export default function WarmupCard({
         aria-expanded={open}
       >
         <span className="display text-[21px]">Warm-up</span>
-        <span className="label">About {totalMin} min</span>
+        <span className="label">{totalMin} min</span>
         {complete && <span className="chip chip-ok">Done</span>}
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className={`ml-auto text-(--muted) transition-transform ${open ? "rotate-180" : ""}`} aria-hidden>
           <path d="M6 9l6 6 6-6" />
@@ -146,23 +104,23 @@ export default function WarmupCard({
       {(open || standalone) && (
         <div className={`space-y-3 ${standalone ? "" : "px-4 pb-4"}`}>
           <ul className="space-y-1.5">
-            {row("pulse", pulse)}
-            {row("open", opener)}
+            <WarmupRow
+              item={opener}
+              done={complete}
+              onToggle={() => toggle("open")}
+              onFinishTimer={() => markDone("open")}
+              swapOpen={swapping}
+              onSwap={() => setSwapping((v) => !v)}
+              choices={warmupChoices().filter((c) => c.id !== opener.id)}
+              onPick={swap}
+            />
           </ul>
           <p className="text-[13px] text-(--muted)">Then ramp sets on the first lift: two light sets of five before the work sets.</p>
           <PainScore context="handstand" label="Handstand pain today" />
-          {kind === "metcon" && (
-            <p className="text-[14px] text-(--muted)">
-              Low on energy? Do the easy version: a 20 minute EMOM with half the reps, and skip the runs.
-            </p>
-          )}
           {!isDefault && (
             <button
               type="button"
-              onClick={() => {
-                updatePicks(defaultPicks(kind));
-                setSwapping(null);
-              }}
+              onClick={() => swap(defaultWarmup(kind).open.id)}
               className="text-[13px] font-semibold text-(--muted) underline underline-offset-2"
             >
               Go back to the suggested warm-up
@@ -224,52 +182,24 @@ function WarmupRow({
           {swapOpen ? "Close" : "Swap"}
         </button>
       </div>
-      {item.steps && !swapOpen && (
+      {item.steps && item.steps.length > 2 && !swapOpen && (
         <div className="px-3 pb-3">
           <StepList steps={item.steps} bring={item.bring} />
         </div>
       )}
       {item.seconds != null && !done && !swapOpen && (
         <div className="px-3 pb-3">
-          {item.chooser ? (
-            <MachineChooser onPick={onPick} />
-          ) : (
-            <CardioTimer
-              key={item.id}
-              persistKey={`liftkit.warmup.timer.${item.id}.${new Date().toISOString().slice(0, 10)}`}
-              totalSeconds={item.steps ? timerSeconds(item.steps) : item.seconds}
-              steps={item.steps ? withTransitions(item.steps) : item.setting ? [{ label: item.setting, sub: item.cue, seconds: item.seconds }] : []}
-              onComplete={onFinishTimer}
-            />
-          )}
+          <CardioTimer
+            key={item.id}
+            persistKey={`liftkit.warmup.timer.${item.id}.${new Date().toISOString().slice(0, 10)}`}
+            totalSeconds={item.steps ? timerSeconds(item.steps) : item.seconds}
+            steps={item.steps ? withTransitions(item.steps) : item.setting ? [{ label: item.setting, sub: item.cue, seconds: item.seconds }] : []}
+            onComplete={onFinishTimer}
+          />
         </div>
       )}
       {swapOpen && <SwapPicker choices={choices} onPick={onPick} />}
     </li>
-  );
-}
-
-function MachineChooser({ onPick }: { onPick: (id: string) => void }) {
-  return (
-    <div className="space-y-2">
-      <p className="label">Which machine?</p>
-      <div className="grid grid-cols-3 gap-1.5">
-        {PULSE_MACHINES.map((id) => {
-          const m = warmupItem("pulse", id);
-          if (!m) return null;
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => onPick(id)}
-              className="flex min-h-12 items-center justify-center rounded-xl bg-(--surface) px-2 text-center text-[14px] font-semibold leading-tight"
-            >
-              {m.name}
-            </button>
-          );
-        })}
-      </div>
-    </div>
   );
 }
 
@@ -294,7 +224,7 @@ export function SwapPicker({
         type="search"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-        placeholder="Search, like hips or bike"
+        placeholder="Search, like hips or short"
         aria-label="Search warm-ups"
         enterKeyHint="search"
         autoComplete="off"

@@ -131,13 +131,15 @@ export function formatPace(secondsPerKm: number, m: Measurement): string {
 // ---------- long run progression ----------
 
 // starts at 45, adds 5 each time, every fourth one is a shorter 40 to
-// absorb the build, tops out at 75
+// absorb the build. tops out at 55: the long run shares a morning with
+// core and a stretch, and the gym closes the window at 6:10.
+export const MAX_LONG_MINUTES = 55;
 export function nextLongMinutes(previous: number[]): number {
   const n = previous.length;
   if (n === 0) return 45;
   if ((n + 1) % 4 === 0) return 40;
   const lastBuild = [...previous].reverse().find((m) => m > 40) ?? 40;
-  return Math.min(75, lastBuild + 5);
+  return Math.min(MAX_LONG_MINUTES, lastBuild + 5);
 }
 
 // ---------- the sessions ----------
@@ -162,8 +164,9 @@ type Effort = "warm" | "easy" | "recover" | "steady" | "hard" | "stride" | "cool
 
 const LEVEL: Record<Effort, number> = { cool: 2, recover: 2, easy: 3, warm: 3, steady: 6, hard: 9, stride: 8 };
 
-// every run covers at least 5 km. distance comes from the speeds on the
-// steps, so a session that comes up short gets more of its easy running.
+// the run/walk ladders cover at least 5 km. the plain treadmill sessions
+// are time-boxed instead: they share the morning with a lift, core and a
+// stretch, so each one has a fixed length that fits before 6:10.
 export const MIN_RUN_KM = 5;
 
 export function sessionKm(steps: Array<{ label: string; seconds: number }>): number {
@@ -460,25 +463,27 @@ export function buildSession(
   }
 
   if (id === "intervals") {
-    const steps = [step("warm", 10)];
+    // 27 min after a lift: the legs are warm already, so a short warm-up
+    // and four 3 min reps
+    const steps = [step("warm", 6)];
     for (let i = 0; i < 4; i++) {
-      steps.push(step("hard", 4));
-      steps.push(i < 3 ? step("recover", 3) : step("cool", 5));
+      steps.push(step("hard", 3));
+      steps.push(i < 3 ? step("recover", 2) : step("cool", 3));
     }
     return {
       id,
       machine,
       title: SESSION_TITLES.intervals,
-      minutes: 40,
+      minutes: 27,
       goal: "VO2 max",
-      plain: "10 min easy, then 4 hard efforts of 4 min each with 3 min easy between, then 5 min easy.",
-      why: "Four hard 4 minute reps raise the ceiling on how much oxygen you can use. A higher ceiling makes every easier pace feel easier.",
+      plain: "6 min easy, then 4 hard efforts of 3 min each with 2 min easy between, then 3 min easy.",
+      why: "Four hard 3 minute reps raise the ceiling on how much oxygen you can use. A higher ceiling makes every easier pace feel easier. Short because it follows the lift.",
       steps,
       outside: [
-        `10 min easy (${easyPace}, HR under ${z.easy[1]}).`,
-        `4 hard efforts of 4 min, around ${hardPace}. Let heart rate decide: ${z.hard[0]} to ${z.hard[1]} by the end of each rep.`,
-        `3 min easy jog or walk between, until HR drops toward ${z.recover}.`,
-        "5 min easy to finish. A gentle hill for the hard reps works well too.",
+        `6 min easy (${easyPace}, HR under ${z.easy[1]}).`,
+        `4 hard efforts of 3 min, around ${hardPace}. Let heart rate decide: ${z.hard[0]} to ${z.hard[1]} by the end of each rep.`,
+        `2 min easy jog or walk between, until HR drops toward ${z.recover}.`,
+        "3 min easy to finish. A gentle hill for the hard reps works well too.",
       ],
     };
   }
@@ -583,33 +588,34 @@ export function buildSession(
   }
 
   if (id === "strides") {
-    // 25 min easy, or more if that's what 5 km takes
-    const easyMinutes = Math.max(25, Math.ceil(((MIN_RUN_KM - (6 * (v.stride / 3 + (2 * v.recover) / 3)) / 60 - (4 * v.easy) / 60) * 60) / v.easy));
+    // 25 min: 16 easy, six strides, 3 easy
+    const easyMinutes = 16;
     const steps = [step("easy", easyMinutes)];
     for (let i = 0; i < 6; i++) {
       steps.push(step("stride", 1 / 3));
       steps.push(step("recover", 2 / 3));
     }
-    steps.push(step("easy", 4));
+    steps.push(step("easy", 3));
     return {
       id,
       machine,
       title: SESSION_TITLES.strides,
-      minutes: easyMinutes + 10,
+      minutes: easyMinutes + 9,
       goal: "Aerobic base, running form",
-      plain: `${easyMinutes} min easy, then 6 quick 20 second bursts with easy jogging between, then 4 min easy.${machine === "run" ? ` About ${Math.round(sessionKm(steps) * 10) / 10} km.` : ""}`,
+      plain: `${easyMinutes} min easy, then 6 quick 20 second bursts with easy jogging between, then 3 min easy.${machine === "run" ? ` About ${Math.round(sessionKm(steps) * 10) / 10} km.` : ""}`,
       why: "Mostly easy running for your base. The six short strides at the end teach your legs a quicker, smoother stride without tiring you out.",
       steps,
       outside: [
-        `25 min easy at ${easyPace}, HR under ${z.easy[1]}.`,
+        `${easyMinutes} min easy at ${easyPace}, HR under ${z.easy[1]}.`,
         "6 x 20 s strides: build to quick and smooth, tall, light feet. Walk or jog 40 s between.",
-        "4 min easy to finish.",
+        "3 min easy to finish.",
       ],
     };
   }
 
   if (id === "easy") {
-    const easyMinutes = machine === "run" ? Math.max(30, Math.ceil(((MIN_RUN_KM - (v.warm * 5) / 60) * 60) / v.easy)) : 30;
+    // 25 min after the lift or the sunday mobility session
+    const easyMinutes = 20;
     const easySteps = [step("warm", 5), step("easy", easyMinutes)];
     return {
       id,
@@ -624,7 +630,7 @@ export function buildSession(
           : "Same easy aerobic work without the impact, for days your legs need a break.",
       steps: easySteps,
       outside: [
-        `35 min at ${easyPace} or slower. Keep HR under ${z.easy[1]}, even if that means walking up hills.`,
+        `25 min at ${easyPace} or slower. Keep HR under ${z.easy[1]}, even if that means walking up hills.`,
         "You should be able to talk in full sentences the whole way.",
       ],
     };
@@ -698,11 +704,13 @@ export function fitFor(id: SessionId, ctx: DayContext): Fit {
   if (id === "intervals") {
     if (metconToday) return { ok: false, note: "This morning's metcon was today's hard session.", machine: "bike" };
     if (ctx.hardToday) return { ok: false, note: "You've already gone hard today.", machine: "bike" };
-    if (legsTomorrow) return { ok: false, note: `Tomorrow is ${legWord(tomorrow!)}. A hard session today costs you there.`, machine: "bike" };
     if (tomorrow?.kind === "metcon") return { ok: false, note: "Tomorrow's metcon is hard too. Two in a row is a lot.", machine: "bike" };
     if (ctx.hardYesterday) return { ok: false, note: "You went hard yesterday. Give it a day.", machine: "bike" };
     if (legsToday)
       return { ok: true, note: `On the bike or rower after this morning's ${today!.kind === "squat" ? "squats" : "deadlifts"}. Run it if your legs feel fresh.`, machine: "bike" };
+    // the night between the intervals and a leg day is the trade the week
+    // makes to keep the long run off interval legs
+    if (legsTomorrow) return { ok: true, note: `Tomorrow is ${legWord(tomorrow!)}, so hit the reps, don't bury yourself.`, machine: "run" };
     return { ok: true, note: "Your legs are free and it's been a couple of days since you went hard.", machine: "run" };
   }
 
@@ -756,14 +764,16 @@ export function pickForToday(
   return { pick, fit: chosen.fit, options };
 }
 
-// which run goes on which weekday (1 = monday). spread out, with the
-// intervals away from both leg days and the long run on the free morning.
+// which run goes on which weekday (1 = monday). every run comes straight
+// after the morning lift. intervals on monday, legs fresh after a light
+// sunday; easy with strides wednesday; the long run has thursday to
+// itself; an easy one after the sunday mobility session.
 export const PLANNED_RUN: Record<number, SessionId | null> = {
-  1: "easy",
+  1: "intervals",
   2: null,
-  3: "intervals",
-  4: null,
-  5: "strides",
+  3: "strides",
+  4: "long",
+  5: null,
   6: null,
-  7: "long",
+  7: "easy",
 };

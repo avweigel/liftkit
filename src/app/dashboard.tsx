@@ -26,6 +26,9 @@ import {
   type SessionId,
 } from "@/lib/program/running";
 import { loadLongMinutes, sessionOf, type CardioLog } from "@/lib/running-data";
+import { EveningMobility, type MobilityStatus } from "./evening-mobility";
+import { suggestedFlow } from "@/lib/program/mobility";
+import { defaultWarmup } from "@/lib/program/warmups";
 
 type SessionRow = {
   id: string;
@@ -194,38 +197,43 @@ export async function Dashboard({ userId }: Props) {
       .map((s) => s.plan_day_id as string),
   );
 
+  type RoutineKind = "warmup" | "cooldown" | "cardio" | "mobility";
   const { data: routineRows } = await supabase
     .from("routine_logs")
-    .select("kind, status")
+    .select("kind, status, details")
     .eq("user_id", userId)
     .eq("logged_on", local.iso)
-    .returns<Array<{ kind: "warmup" | "cooldown" | "cardio"; status: "done" | "skipped" }>>();
-  const routine = (k: "warmup" | "cooldown" | "cardio") =>
-    routineRows?.find((r) => r.kind === k)?.status ?? null;
-  // warm-up and cooldown only make sense around a lifting day
+    .returns<Array<{ kind: RoutineKind; status: "done" | "skipped"; details: { flow?: string | null } | null }>>();
+  const routine = (k: RoutineKind) => routineRows?.find((r) => r.kind === k)?.status ?? null;
+  const mobilityRow = routineRows?.find((r) => r.kind === "mobility");
+  const mobilityStatus: MobilityStatus = mobilityRow ? { status: mobilityRow.status, flow: mobilityRow.details?.flow ?? null } : null;
+  // a morning at the gym: a lift, a run, or both. the warm-up and the
+  // stretch bracket it either way
   const liftingDay = !!todayDay && todayProfile?.kind !== "core";
-  const cooldownPick = liftingDay && todayProfile ? preferredCooldown(todayProfile.kind) : null;
+  const runPlanned = !!PLANNED_RUN[local.weekday];
+  const runToday = runPlanned || cardioTonight.length > 0;
+  const gymDay = liftingDay || runPlanned;
+  const dayKind = todayProfile?.kind ?? "other";
+  const cooldownPick = gymDay ? preferredCooldown(dayKind, runToday) : null;
+  const warmupPick = defaultWarmup(dayKind).open;
 
   // the day line: the first step not done after the last one you did is
   // "now". anything you passed without logging just sits there, quiet.
+  // the stretch is always last: it's the piece that gives way when the
+  // clock runs out.
   const savedOrder = normalizeOrder((profile as { day_order?: string[] | null } | null)?.day_order);
-  // a post-run cooldown means the run comes straight after lifting and the
-  // stretch follows the run, whatever the usual order says. sunday.
-  const postRunCooldown = !!cooldownPick && /^stretch-run/.test(cooldownPick.id);
-  const dayOrder: DayBlock[] = postRunCooldown ? ["strength", "cardio", "core"] : savedOrder;
+  const dayOrder: DayBlock[] = savedOrder;
   const blockSteps: Record<DayBlock, Array<{ key: string; show: boolean; done: boolean }>> = {
     strength: [
-      { key: "warmup", show: liftingDay, done: !!routine("warmup") },
-      { key: "workout", show: true, done: !!todaySession?.finished_at },
-      { key: "cooldown", show: liftingDay && !postRunCooldown, done: !!routine("cooldown") },
+      { key: "warmup", show: gymDay, done: !!routine("warmup") },
+      { key: "workout", show: !!todayDay || !runPlanned, done: !!todaySession?.finished_at },
     ],
     core: [{ key: "core", show: !!core, done: !!core?.doneToday }],
-    cardio: [
-      { key: "cardio", show: true, done: cardioTonight.length > 0 || routine("cardio") === "skipped" },
-      { key: "cooldown", show: liftingDay && postRunCooldown, done: !!routine("cooldown") },
-    ],
+    // no run planned and nothing missed: the walk is there if you want it,
+    // but it doesn't hold up the morning
+    cardio: [{ key: "cardio", show: runToday || running.pick !== "walk", done: cardioTonight.length > 0 || routine("cardio") === "skipped" }],
   };
-  const steps = dayOrder.flatMap((b) => blockSteps[b]).filter((st) => st.show);
+  const steps = [...dayOrder.flatMap((b) => blockSteps[b]), { key: "cooldown", show: gymDay, done: !!routine("cooldown") }].filter((st) => st.show);
   const lastDone = steps.reduce((acc, st, i) => (st.done ? i : acc), -1);
   const nowIdx = steps.findIndex((st, i) => !st.done && i > lastDone);
   const stateOf = (key: string): StepState => {
@@ -287,13 +295,27 @@ export async function Dashboard({ userId }: Props) {
           : "Rest";
   const workoutSets = todayDay ? todayDay.plan_day_exercises.reduce((n, e) => n + e.prescribed_sets, 0) : 0;
   const workoutMinutes = todayDay ? Math.round(workoutSets * 1.6 + 5) : 0;
-  const cooldownMinutes = Number(cooldownPick?.dose?.match(/(\d+)/)?.[1] ?? 15);
+  const cooldownMinutes = Number(cooldownPick?.dose?.match(/(\d+)/)?.[1] ?? 10);
+  const warmupMinutes = Math.round((warmupPick.seconds ?? 480) / 60);
+  const coreMinutes = /after the run/i.test(core?.suggested.name ?? "") ? 10 : 15;
   const sessionHref = todaySession ? `/log/${todaySession.id}` : null;
   type MorningStep = { key: string; title: string; line: string; state: StepState; href: string | null; minutes: number };
   const stepFor = (key: string): MorningStep | null => {
-    if (key === "warmup") return liftingDay ? { key, title: "Warm-up", line: "Walk in, open up, ramp sets", state: stateOf("warmup"), href: "/warmup", minutes: 15 } : null;
+    if (key === "warmup")
+      return gymDay
+        ? {
+            key,
+            title: "Warm-up",
+            line: warmupPick.steps && warmupPick.steps.length > 1 ? "Sun salutations, then your mobility" : "Sun salutations",
+            state: stateOf("warmup"),
+            href: "/warmup",
+            minutes: warmupMinutes,
+          }
+        : null;
     if (key === "workout")
-      return {
+      return !todayDay && runPlanned
+        ? null
+        : {
         key,
         title: todayDay ? "Workout" : "Rest",
         line: todayDay ? `${formatDayLabel(todayDay.day_number, todayDay.name).name}, ${todayDay.plan_day_exercises.length} exercises` : "Nothing planned",
@@ -302,7 +324,7 @@ export async function Dashboard({ userId }: Props) {
         minutes: workoutMinutes,
       };
     if (key === "cooldown")
-      return liftingDay && cooldownPick ? { key, title: "Cooldown", line: cooldownPick.name, state: stateOf("cooldown"), href: "/cooldown", minutes: cooldownMinutes } : null;
+      return gymDay && cooldownPick ? { key, title: "Stretch", line: cooldownPick.name, state: stateOf("cooldown"), href: "/cooldown", minutes: cooldownMinutes } : null;
     if (key === "core")
       return core
         ? {
@@ -311,11 +333,13 @@ export async function Dashboard({ userId }: Props) {
             line: core.doneToday ?? core.openToday?.name ?? core.suggested.name,
             state: stateOf("core"),
             href: core.openToday ? `/log/${core.openToday.id}` : null,
-            minutes: 25,
+            minutes: coreMinutes,
           }
         : null;
     if (key === "cardio")
-      return {
+      return !runToday && running.pick === "walk"
+        ? null
+        : {
         key,
         title: cardioTonight.length > 0 ? (cardioTonight[0].session === "walk" ? "Walk" : "Run") : running.pick === "walk" ? "Walk" : "Run",
         line: cardioLine,
@@ -325,14 +349,7 @@ export async function Dashboard({ userId }: Props) {
       };
     return null;
   };
-  const morningSteps: MorningStep[] = dayOrder
-    .flatMap((b) =>
-      b === "strength"
-        ? ["warmup", "workout", ...(postRunCooldown ? [] : ["cooldown"])]
-        : b === "cardio"
-          ? ["cardio", ...(postRunCooldown ? ["cooldown"] : [])]
-          : ["core"],
-    )
+  const morningSteps: MorningStep[] = [...dayOrder.flatMap((b) => (b === "strength" ? ["warmup", "workout"] : b === "cardio" ? ["cardio"] : ["core"])), "cooldown"]
     .map(stepFor)
     .filter((x): x is MorningStep => !!x);
   const morningMinutes = morningSteps.filter((st) => st.state !== "done").reduce((n, st) => n + st.minutes, 0);
@@ -400,11 +417,13 @@ export async function Dashboard({ userId }: Props) {
           todayDay={todayDay}
           todaySession={todaySession}
           savedOrder={savedOrder}
-          tomorrow={tomorrowDay ? formatDayLabel(tomorrowDay.day_number, tomorrowDay.name).name : "Rest day"}
+          tomorrow={tomorrowDay ? formatDayLabel(tomorrowDay.day_number, tomorrowDay.name).name : tomorrowRun?.planned ? SESSION_TITLES[tomorrowRun.planned] : "Rest day"}
         />
       )}
 
       {activePlan && <WeekCardio days={weekCardio} />}
+
+      {activePlan && <EveningMobility suggested={suggestedFlow(local.weekday)} status={mobilityStatus} dateIso={local.iso} />}
 
       {/* the step you're on gets its own card when it has choices to make */}
       {activePlan && nowKey === "core" && core && <CoreCard core={core} />}
@@ -577,9 +596,9 @@ function MorningCard({
 function TomorrowCard({ day, run }: { day: PlanDay | null; run: WeekCardioDay | null }) {
   const evening = run?.planned ? (
     <p className="text-[14px] text-(--muted)">
-      Evening: <span className="text-(--foreground)">{SESSION_TITLES[run.planned]}</span>
+      Run: <span className="text-(--foreground)">{SESSION_TITLES[run.planned]}</span>
       {run.plannedMinutes ? `, ${run.plannedMinutes} min` : ""}
-      {run.planned === "long" ? " (morning, after the lift)" : ""}
+      {day ? ", after the lift" : ""}
     </p>
   ) : (
     <p className="text-[14px] text-(--muted)">No run tomorrow.</p>
@@ -589,9 +608,9 @@ function TomorrowCard({ day, run }: { day: PlanDay | null; run: WeekCardioDay | 
       <section className="space-y-3">
         <h2 className="display text-[22px]">Tomorrow</h2>
         <div className="card space-y-1 p-5">
-          <div className="display text-[20px]">Rest day</div>
-          <p className="text-[14px] text-(--muted)">Nothing planned.</p>
-          {evening}
+          <div className="display text-[20px]">{run?.planned ? `${SESSION_TITLES[run.planned]} day` : "Rest day"}</div>
+          <p className="text-[14px] text-(--muted)">{run?.planned ? "No lifting. The run, then core, then a short stretch." : "Nothing planned."}</p>
+          {run?.planned ? null : evening}
         </div>
       </section>
     );
@@ -942,11 +961,11 @@ type CoreInfo = {
   reason: string;
 };
 
-// which core day belongs to which weekday (1 = Monday). C sits on the
-// upper days so its lunges land on fresh legs, A is the leg-light one for
-// the day after squats and the long run, D is the heavy one on the day
-// with no lifting before it.
-const CORE_BY_WEEKDAY: Record<number, string> = { 1: "C", 2: "B", 3: "A", 4: "D", 5: "C", 6: "B", 7: "A" };
+// which core day belongs to which weekday (1 = Monday). C carries the
+// hanging skill work on the pull day and friday, B the dragon flags, A
+// is the leg-light one for the day after squats, D is the short floor
+// set after the long run. sunday is the mobility session, no core.
+const CORE_BY_WEEKDAY: Record<number, string | null> = { 1: "C", 2: "B", 3: "A", 4: "D", 5: "C", 6: "B", 7: null };
 
 async function loadCore(
   supabase: Awaited<ReturnType<typeof createClient>>,
@@ -992,7 +1011,8 @@ async function loadCore(
   // each weekday has its core day. fall back to rotating if the plan's
   // names don't carry letters.
   const letter = CORE_BY_WEEKDAY[weekday];
-  const byLetter = days.find((d) => new RegExp(`^core\\s+${letter}\\b`, "i").test(d.name ?? ""));
+  if (!letter && !startedToday) return null;
+  const byLetter = letter ? days.find((d) => new RegExp(`^core\\s+${letter}\\b`, "i").test(d.name ?? "")) : undefined;
   const lastIdx = lastDay ? days.findIndex((d) => d.id === lastDay.id) : -1;
   const order = days.map((_, i) => days[(lastIdx + 1 + i) % days.length]);
   const pick = byLetter ?? order[0];

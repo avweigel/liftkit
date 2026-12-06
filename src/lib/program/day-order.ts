@@ -1,6 +1,6 @@
 export type DayBlock = "strength" | "core" | "cardio";
 
-export const DEFAULT_ORDER: DayBlock[] = ["strength", "core", "cardio"];
+export const DEFAULT_ORDER: DayBlock[] = ["strength", "cardio", "core"];
 
 export const BLOCK_NAMES: Record<DayBlock, string> = {
   strength: "Strength",
@@ -9,7 +9,7 @@ export const BLOCK_NAMES: Record<DayBlock, string> = {
 };
 
 export const BLOCK_DETAIL: Partial<Record<DayBlock, string>> = {
-  strength: "Warm-up, lift, cooldown",
+  strength: "Warm-up, lift",
 };
 
 // a saved order missing a block (or with junk in it) still shows all three

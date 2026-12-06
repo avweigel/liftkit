@@ -16,11 +16,13 @@ export function RoutineScreen({
   kind,
   dayKey,
   status,
+  runToday = false,
 }: {
   routine: "warmup" | "cooldown";
   kind: DayKind;
   dayKey: string;
   status: "done" | "skipped" | null;
+  runToday?: boolean;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -61,6 +63,7 @@ export function RoutineScreen({
         <CooldownCard
           kind={kind}
           sessionId={dayKey}
+          runToday={runToday}
           standalone
           onDone={() => save("done")}
           onSkip={() => save("skipped")}

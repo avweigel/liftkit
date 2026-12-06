@@ -22,7 +22,7 @@ export default async function Page() {
         back={{ href: "/", label: "Today" }}
         eyebrow={dayName ?? undefined}
         title="Warm-up"
-        subtitle="About 10 minutes before you lift."
+        subtitle="Sun salutations, then a few minutes your own way."
       />
       <RoutineScreen routine="warmup" kind={kind} dayKey={`day-${localToday().iso}`} status={status} />
     </main>
