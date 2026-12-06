@@ -345,7 +345,7 @@ export async function Dashboard({ userId }: Props) {
         line: cardioLine,
         state: stateOf("cardio"),
         href: cardioFit ? `/cardio?session=${running.pick}&machine=${cardioFit.machine}` : null,
-        minutes: cardioTonight.length > 0 || routine("cardio") === "skipped" ? 0 : (cardioSession?.minutes ?? 0),
+        minutes: cardioTonight.length > 0 ? (cardioTonight[0].minutes ?? cardioSession?.minutes ?? 0) : (cardioSession?.minutes ?? 0),
       };
     return null;
   };
@@ -417,6 +417,7 @@ export async function Dashboard({ userId }: Props) {
           todayDay={todayDay}
           todaySession={todaySession}
           savedOrder={savedOrder}
+          title={todayDay ? formatDayLabel(todayDay.day_number, todayDay.name).name : runPlanned ? `${SESSION_TITLES[PLANNED_RUN[local.weekday]!]} day` : "Rest day"}
           tomorrow={tomorrowDay ? formatDayLabel(tomorrowDay.day_number, tomorrowDay.name).name : tomorrowRun?.planned ? SESSION_TITLES[tomorrowRun.planned] : "Rest day"}
         />
       )}
@@ -472,13 +473,14 @@ function eveningNow(): boolean {
 
 // the whole morning on one card: what's in it, in your order, with the
 // pieces ticking off as they happen, and one button for whatever is next
-function MorningCard({
+export function MorningCard({
   steps,
   cta,
   minutes,
   todayDay,
   todaySession,
   savedOrder,
+  title,
   tomorrow,
 }: {
   steps: Array<{ key: string; title: string; line: string; state: StepState; href: string | null; minutes: number }>;
@@ -487,9 +489,9 @@ function MorningCard({
   todayDay: PlanDay | null;
   todaySession: SessionRow | null;
   savedOrder: DayBlock[];
+  title: string;
   tomorrow: string;
 }) {
-  const label = todayDay ? formatDayLabel(todayDay.day_number, todayDay.name) : null;
   const hours = Math.floor(minutes / 60);
   const mins = minutes % 60;
   const left = minutes === 0 ? "All done" : `About ${hours > 0 ? `${hours} h ` : ""}${mins > 0 || hours === 0 ? `${mins} min` : ""} left`;
@@ -497,30 +499,25 @@ function MorningCard({
     <section className="card overflow-hidden">
       <div className="space-y-4 p-5">
         <div>
-          <div className="label">{label?.weekday ?? "Today"}, {left.toLowerCase()}</div>
-          <h2 className="display text-[32px] leading-none">{label?.name ?? "Rest day"}</h2>
+          <h2 className="display text-[32px] leading-none">{title}</h2>
+          <div className="label mt-1.5">{left}</div>
         </div>
 
-        <ul className="grid grid-cols-2 gap-2">
+        <MorningRibbon steps={steps} />
+
+        <ul className="divide-y divide-(--border)">
           {steps.map((st) => {
             const inner = (
               <>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="label">{st.title}</span>
-                  {st.state === "done" ? (
-                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-(--ok) text-(--surface)" aria-label="done">
-                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M5 12.5l4.5 4.5L19 7.5" />
-                      </svg>
-                    </span>
-                  ) : st.state === "now" ? (
-                    <span className="h-2.5 w-2.5 rounded-full bg-(--accent) ring-4 ring-(--accent-soft)" aria-label="now" />
-                  ) : null}
-                </div>
-                <div className={`mt-1 text-[14px] leading-snug ${st.state === "done" ? "text-(--muted)" : ""}`}>{st.line}</div>
+                <StepMark state={st.state} />
+                <span className="min-w-0 flex-1">
+                  <span className={`block text-[16px] font-semibold leading-tight ${st.state === "done" ? "text-(--muted)" : ""}`}>{st.title}</span>
+                  <span className="block truncate text-[14px] text-(--muted)">{st.line}</span>
+                </span>
+                {st.minutes > 0 && <span className={`num shrink-0 text-[15px] ${st.state === "later" ? "text-(--faint)" : "text-(--muted)"}`}>{st.minutes} min</span>}
               </>
             );
-            const cls = `block min-h-[68px] rounded-xl px-3 py-2.5 ${st.state === "now" ? "bg-(--accent-soft) ring-1 ring-(--accent-line)" : "bg-(--surface-2)"}`;
+            const cls = `flex min-h-[52px] items-center gap-3 py-2 ${st.state === "now" ? "text-(--foreground)" : ""}`;
             return (
               <li key={st.key}>
                 {st.href ? (
@@ -533,15 +530,12 @@ function MorningCard({
               </li>
             );
           })}
-          {/* an odd count leaves a hole. tomorrow fills it */}
-          {steps.length % 2 === 1 && (
-            <li>
-              <div className="block min-h-[68px] rounded-xl border border-dashed border-(--border) px-3 py-2.5">
-                <span className="label">Tomorrow</span>
-                <div className="mt-1 text-[14px] leading-snug text-(--muted)">{tomorrow}</div>
-              </div>
-            </li>
-          )}
+          <li className="flex min-h-[44px] items-center gap-3 py-2 text-(--faint)">
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center">
+              <span className="h-1.5 w-1.5 rounded-full border border-current" />
+            </span>
+            <span className="text-[14px]">Tomorrow, {tomorrow}</span>
+          </li>
         </ul>
 
         {cta.done ? (
@@ -639,6 +633,72 @@ function TomorrowCard({ day, run }: { day: PlanDay | null; run: WeekCardioDay | 
         </div>
       </details>
     </section>
+  );
+}
+
+// the morning as a strip of time: each piece as wide as the minutes it
+// takes, filled in as it's done, and a small sun sitting over whatever
+// is happening now. the one thing on the screen that says what kind of
+// morning this is before you've read a word.
+function MorningRibbon({ steps }: { steps: Array<{ key: string; state: StepState; minutes: number }> }) {
+  const spans = steps.map((st) => Math.max(st.minutes, 4));
+  const total = spans.reduce((n, m) => n + m, 0);
+  if (total === 0) return null;
+  const nowIdx = steps.findIndex((st) => st.state === "now");
+  const before = spans.slice(0, nowIdx).reduce((n, m) => n + m, 0);
+  const sunAt = nowIdx < 0 ? null : ((before + spans[nowIdx] / 2) / total) * 100;
+  return (
+    <div className="relative pt-5" aria-hidden>
+      {sunAt != null && (
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          className="absolute top-0 -translate-x-1/2 text-(--accent)"
+          style={{ left: `${sunAt}%` }}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+        >
+          <circle cx="12" cy="13" r="4" fill="currentColor" stroke="none" />
+          <path d="M12 3.5v2.5M4.5 7.5l1.8 1.8M19.5 7.5l-1.8 1.8M3 13h2.5M18.5 13H21" />
+        </svg>
+      )}
+      <div className="flex h-2.5 gap-[3px]">
+        {steps.map((st, i) => (
+          <div
+            key={st.key}
+            style={{ flexGrow: spans[i], flexBasis: 0 }}
+            className={`rounded-full ${
+              st.state === "done" ? "bg-(--accent)" : st.state === "now" ? "bg-(--accent-soft) ring-1 ring-inset ring-(--accent-line)" : "bg-(--surface-2)"
+            }`}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function StepMark({ state }: { state: StepState }) {
+  if (state === "done")
+    return (
+      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-(--ok) text-(--surface)" aria-label="done">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M5 12.5l4.5 4.5L19 7.5" />
+        </svg>
+      </span>
+    );
+  if (state === "now")
+    return (
+      <span className="flex h-6 w-6 shrink-0 items-center justify-center" aria-label="now">
+        <span className="h-3 w-3 rounded-full bg-(--accent) ring-4 ring-(--accent-soft)" />
+      </span>
+    );
+  return (
+    <span className="flex h-6 w-6 shrink-0 items-center justify-center text-(--faint)" aria-hidden>
+      <span className="h-1.5 w-1.5 rounded-full border border-current" />
+    </span>
   );
 }
 
