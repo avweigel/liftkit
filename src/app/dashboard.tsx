@@ -306,7 +306,7 @@ export async function Dashboard({ userId }: Props) {
         ? {
             key,
             title: "Warm-up",
-            line: warmupPick.steps && warmupPick.steps.length > 1 ? "Sun salutations, then your mobility" : "Sun salutations",
+            line: (warmupPick.seconds ?? 0) > 200 ? "Sun salutations, then your mobility" : "Sun salutations",
             state: stateOf("warmup"),
             href: "/warmup",
             minutes: warmupMinutes,
