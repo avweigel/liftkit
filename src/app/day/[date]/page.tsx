@@ -7,7 +7,7 @@ import { formatDayLabel } from "@/lib/display/format-day";
 import { Horizon } from "@/components/horizon";
 import { WeekRail } from "@/app/week-rail";
 import { loadWeek } from "@/lib/week-data";
-import { DaySwaps, type SwapOptions } from "@/app/day-swaps";
+import { DayChange, DaySwaps, type SwapOptions } from "@/app/day-swaps";
 import { DayExerciseList } from "@/app/dashboard";
 import { DoThisToday } from "./do-this-today";
 import { classifyDay } from "@/lib/program/day-profile";
@@ -133,9 +133,12 @@ export default async function DayPage({ params }: Params) {
 
       <section className="card overflow-hidden">
         <div className="space-y-4 p-5">
-          <div>
-            <h2 className="display text-[32px] leading-none">{title}</h2>
-            <div className="label mt-1.5">{past ? "What the day held" : `About ${minutes >= 60 ? `${Math.floor(minutes / 60)} h ` : ""}${minutes % 60} min`}{eff.changed ? ", changed from the plan" : ""}</div>
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="display text-[34px] leading-none">{title}</h2>
+              <div className="label mt-1.5">{past ? "What the day held" : `About ${minutes >= 60 ? `${Math.floor(minutes / 60)} h ` : ""}${minutes % 60} min`}{eff.changed ? ", changed from the plan" : ""}</div>
+            </div>
+            {!past && <DayChange options={swaps} />}
           </div>
 
           <ul className="divide-y divide-(--border)">

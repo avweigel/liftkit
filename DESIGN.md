@@ -4,7 +4,7 @@ A 5 am training journal for a phone. Read this before touching UI.
 
 ## Feel
 
-Calm, premium, quick to read from a bench. Pre-dawn ink blue in dark mode, cool fog in light mode. One accent colour, used sparingly: for the next thing to tap and for progress. Green (`--ok`) only ever means done. The evening (`--evening`, lilac) is the one other hue, and only for what happens at home after dark.
+Calm, premium, quick to read from a bench. Pre-dawn ink blue in dark mode, cool fog in light mode. One accent colour (fjord, a cold sea teal, by default), used sparingly: for the next thing to tap and for progress. Green (`--ok`) only ever means done. The evening (`--evening`, lilac) is the one other hue, and only for what happens at home after dark.
 
 The signature is the horizon: a hairline under every page title with the sun on it, placed by the time of day (`Horizon` in src/components). The Today card's ribbon is the same idea for the morning: each piece as wide as its minutes, the sun over what's happening now. Nothing else is ornament.
 
@@ -20,7 +20,7 @@ The signature is the horizon: a hairline under every page title with the sun on 
 
 ## Type
 
-Archivo, one family, with its width axis doing the work. `.display` (condensed, 700) for titles and section headings, like a timing board. `.num` (condensed, tabular) for every weight, rep, set count and stat. Body is regular Archivo at 15 to 16px. `.label` (13px, medium, muted) for small captions.
+Two families, clearly different jobs. Fraunces (a soft serif) for `.display`: page titles, card titles, section headings. Archivo for everything else: body, labels, buttons, and `.num` (condensed, tabular) for every weight, rep, set count and stat. A title never looks like a number. Body is regular Archivo at 15 to 16px. `.label` (13px, medium, muted) for small captions.
 
 Scale: page title 38px `.display` (via `PageHeader`), section heading 22px `.display` (via `SectionTitle`), card title 18 to 20px `.display`, body 15 to 16px, caption 13px, micro 12px.
 

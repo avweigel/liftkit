@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Archivo } from "next/font/google";
+import { Archivo, Fraunces } from "next/font/google";
 import "@/styles/globals.css";
 import { Nav } from "@/components/nav";
 import { MeasurementProvider } from "@/components/measurement-provider";
@@ -9,6 +9,12 @@ const archivo = Archivo({
   variable: "--font-archivo",
   subsets: ["latin"],
   axes: ["wdth"],
+});
+
+const fraunces = Fraunces({
+  variable: "--font-fraunces",
+  subsets: ["latin"],
+  axes: ["opsz", "SOFT", "WONK"],
 });
 
 export const metadata: Metadata = {
@@ -29,7 +35,7 @@ export const viewport: Viewport = {
 
 // runs before paint so a saved theme never flashes. accents from the old
 // palette list (amber, rainbow, ...) fall back to the default, dawn.
-const INIT_THEME = `(function(){try{var t=localStorage.getItem('liftkit:theme');var a=localStorage.getItem('liftkit:accent');if(t&&t!=='system')document.documentElement.dataset.theme=t;if(a==='fjord'||a==='lingon')document.documentElement.dataset.accent=a;}catch(e){}})();`;
+const INIT_THEME = `(function(){try{var t=localStorage.getItem('liftkit:theme');var a=localStorage.getItem('liftkit:accent');if(t&&t!=='system')document.documentElement.dataset.theme=t;if(a==='dawn'||a==='lingon')document.documentElement.dataset.accent=a;}catch(e){}})();`;
 
 export default async function RootLayout({
   children,
@@ -38,7 +44,7 @@ export default async function RootLayout({
   return (
     <html
       lang="en"
-      className={`${archivo.variable} h-full antialiased`}
+      className={`${archivo.variable} ${fraunces.variable} h-full antialiased`}
       suppressHydrationWarning
     >
       <head>

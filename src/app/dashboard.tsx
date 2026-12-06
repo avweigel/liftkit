@@ -30,7 +30,7 @@ import { defaultWarmup } from "@/lib/program/warmups";
 import { Horizon } from "@/components/horizon";
 import { CORE_BY_WEEKDAY, coreByLetter, resolveDay, type DayOverride } from "@/lib/program/effective";
 import { WeekRail, type RailDay } from "./week-rail";
-import { DaySwaps, type SwapOptions } from "./day-swaps";
+import { DayChange, DaySwaps, type SwapOptions } from "./day-swaps";
 
 type SessionRow = {
   id: string;
@@ -540,9 +540,12 @@ export function MorningCard({
   return (
     <section className="card overflow-hidden">
       <div className="space-y-4 p-5">
-        <div>
-          <h2 className="display text-[32px] leading-none">{title}</h2>
-          <div className="label mt-1.5">{left}</div>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="display text-[34px] leading-none">{title}</h2>
+            <div className="label mt-1.5">{left}</div>
+          </div>
+          {swaps && <DayChange options={swaps} />}
         </div>
 
         <MorningRibbon steps={steps} />

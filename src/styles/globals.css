@@ -25,9 +25,9 @@
   --evening: light-dark(#5b48c9, #b9a9ff);
   --evening-soft: color-mix(in oklab, var(--evening) 14%, var(--surface));
 
-  /* dawn (default accent) */
-  --accent: light-dark(#c25e1c, #ffb067);
-  --accent-contrast: light-dark(#ffffff, #2b1503);
+  /* fjord (default accent): cold sea, the colour of the morning here */
+  --accent: light-dark(#0f6f88, #6cd0e2);
+  --accent-contrast: light-dark(#ffffff, #032229);
 
   --accent-soft: color-mix(in oklab, var(--accent) 13%, var(--surface));
   --accent-line: color-mix(in oklab, var(--accent) 45%, var(--border));
@@ -56,9 +56,9 @@
   color-scheme: dark;
 }
 
-[data-accent="fjord"] {
-  --accent: light-dark(#0f6f88, #6cd0e2);
-  --accent-contrast: light-dark(#ffffff, #032229);
+[data-accent="dawn"] {
+  --accent: light-dark(#c25e1c, #ffb067);
+  --accent-contrast: light-dark(#ffffff, #2b1503);
 }
 [data-accent="lingon"] {
   --accent: light-dark(#b52f56, #ff8fae);
@@ -134,12 +134,15 @@ select {
 }
 
 @layer components {
-  /* narrow archivo: headings and the numbers you read from a bench */
+  /* headings in a soft serif, so a title never looks like a number or a
+     label. numbers and body stay in the grotesk */
   .display {
-    font-stretch: 68%;
-    font-weight: 700;
-    letter-spacing: -0.012em;
+    font-family: var(--font-fraunces), Georgia, serif;
+    font-weight: 560;
+    font-variation-settings: "opsz" 72, "SOFT" 30, "WONK" 0;
+    letter-spacing: -0.015em;
     line-height: 1;
+    font-stretch: 100%;
   }
   .num {
     font-stretch: 70%;

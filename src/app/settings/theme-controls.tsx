@@ -16,19 +16,19 @@ const MODES: Array<{ value: ThemeMode; label: string }> = [
 ];
 
 // swatch colours mirror the --accent values in globals.css. a swatch can't
-// read them from a data-accent attribute because dawn is the absence of one.
+// read them from a data-accent attribute because fjord is the absence of one.
 const ACCENTS: Array<{ value: Accent; label: string; hint: string; swatch: string }> = [
-  {
-    value: "dawn",
-    label: "Dawn",
-    hint: "Warm amber, the default",
-    swatch: "light-dark(#c25e1c, #ffb067)",
-  },
   {
     value: "fjord",
     label: "Fjord",
-    hint: "Cool sea blue",
+    hint: "Cool sea blue, the default",
     swatch: "light-dark(#0f6f88, #6cd0e2)",
+  },
+  {
+    value: "dawn",
+    label: "Dawn",
+    hint: "Warm amber",
+    swatch: "light-dark(#c25e1c, #ffb067)",
   },
   {
     value: "lingon",
@@ -50,14 +50,14 @@ function readMode(): ThemeMode {
 function readAccent(): Accent {
   try {
     const v = localStorage.getItem(ACCENT_KEY);
-    return v === "fjord" || v === "lingon" ? v : "dawn";
+    return v === "dawn" || v === "lingon" ? v : "fjord";
   } catch {
-    return "dawn";
+    return "fjord";
   }
 }
 
 // the init script in layout.tsx reads these keys before paint; it only
-// honours fjord and lingon, so "dawn" is stored but leaves no attribute
+// honours dawn and lingon, so "fjord" is stored but leaves no attribute
 function persistMode(next: ThemeMode) {
   const root = document.documentElement;
   if (next === "system") delete root.dataset.theme;
@@ -72,7 +72,7 @@ function persistMode(next: ThemeMode) {
 
 function persistAccent(next: Accent) {
   const root = document.documentElement;
-  if (next === "dawn") delete root.dataset.accent;
+  if (next === "fjord") delete root.dataset.accent;
   else root.dataset.accent = next;
   try {
     localStorage.setItem(ACCENT_KEY, next);
@@ -83,7 +83,7 @@ function persistAccent(next: Accent) {
 
 export function ThemeControls() {
   const [mode, setMode] = useState<ThemeMode>("system");
-  const [accent, setAccent] = useState<Accent>("dawn");
+  const [accent, setAccent] = useState<Accent>("fjord");
 
   useEffect(() => {
     // localStorage is only readable after hydration

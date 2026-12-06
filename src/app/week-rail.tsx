@@ -39,7 +39,7 @@ export function WeekRail({ days, selected }: { days: RailDay[]; selected?: strin
                   <span className={`text-[11px] font-semibold ${d.today ? "text-(--accent)" : "text-(--muted)"}`}>{DAY[d.weekday]}</span>
                   <span className={`num text-[15px] ${d.today ? "text-(--accent)" : ""}`}>{dayNum}</span>
                 </span>
-                <span className="display mt-1 block truncate text-[12.5px] leading-tight">{d.lift ?? (d.run ? "Run" : "Rest")}</span>
+                <span className="mt-1 block truncate text-[12px] font-semibold leading-tight tracking-tight">{d.lift ?? (d.run ? "Run" : "Rest")}</span>
                 <span className="block truncate text-[10.5px] leading-tight text-(--muted)">{d.lift && d.run ? d.run : d.lift ? "" : d.run ? "" : ""}</span>
                 <span className="mt-auto flex items-center justify-center gap-1" aria-hidden>
                   {d.lift && <Dot done={d.liftDone} />}
