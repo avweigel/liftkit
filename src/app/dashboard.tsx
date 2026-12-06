@@ -472,7 +472,14 @@ export async function Dashboard({ userId }: Props) {
           title={ownWorkout ? "Your own workout" : todayDay ? formatDayLabel(todayDay.day_number, todayDay.name).name : effToday.run ? `${SESSION_TITLES[effToday.run]} day` : "Rest day"}
           changed={effToday.changed}
           swaps={swapOptions}
-          tomorrow={tomorrowDay ? formatDayLabel(tomorrowDay.day_number, tomorrowDay.name).name : tomorrowRun?.planned ? SESSION_TITLES[tomorrowRun.planned] : "Rest day"}
+          tomorrow={[
+            tomorrowDay ? formatDayLabel(tomorrowDay.day_number, tomorrowDay.name).name : null,
+            tomorrowRun?.planned ? `${SESSION_TITLES[tomorrowRun.planned]}${tomorrowRun.plannedMinutes ? ` ${tomorrowRun.plannedMinutes} min` : ""}` : null,
+            effTomorrow.core ? (effTomorrow.core.name ?? "Core").split(",")[0] : null,
+          ]
+            .filter(Boolean)
+            .join(", ") || "Rest day"}
+          tomorrowHref={`/day/${tomorrowIso}`}
         />
       )}
 
@@ -533,6 +540,7 @@ export function MorningCard({
   todaySession,
   title,
   tomorrow,
+  tomorrowHref,
   swaps,
   changed = false,
 }: {
@@ -543,6 +551,7 @@ export function MorningCard({
   todaySession: SessionRow | null;
   title: string;
   tomorrow: string;
+  tomorrowHref?: string;
   swaps?: SwapOptions;
   changed?: boolean;
 }) {
@@ -626,11 +635,19 @@ export function MorningCard({
               <DaySwaps kind="core" options={swaps} />
             </li>
           )}
-          <li className="flex min-h-[44px] items-center gap-3 py-2 text-(--faint)">
-            <span className="flex h-6 w-6 shrink-0 items-center justify-center">
-              <span className="h-1.5 w-1.5 rounded-full border border-current" />
-            </span>
-            <span className="text-[14px]">Tomorrow, {tomorrow}</span>
+          <li>
+            <Link href={tomorrowHref ?? "/week"} className="flex min-h-[48px] items-center gap-3 py-2 text-(--muted)">
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center text-(--faint)">
+                <span className="h-1.5 w-1.5 rounded-full border border-current" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[14px] font-semibold">Tomorrow</span>
+                <span className="block truncate text-[14px]">{tomorrow}</span>
+              </span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-(--faint)" aria-hidden>
+                <path d="M9 5l7 7-7 7" />
+              </svg>
+            </Link>
           </li>
         </ul>
 
