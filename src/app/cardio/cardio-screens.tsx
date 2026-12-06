@@ -114,6 +114,9 @@ export function CardioRun({
   const [day] = useState(() => new Date().toISOString().slice(0, 10));
   const elapsed = useRef(0);
   const [started, setStarted] = useState(false);
+  // stopping early asks once, so a knock on the phone doesn't end the run
+  const [confirmStop, setConfirmStop] = useState(false);
+  const [showSwitch, setShowSwitch] = useState(false);
   const total = session.steps.reduce((n, s) => n + s.seconds, 0);
   const bySpeed = isTreadmill(session.machine);
   const metric = useContext(MeasurementContext) !== "imperial";
@@ -184,6 +187,7 @@ export function CardioRun({
   return (
     <div className="space-y-4">
       <CardioTimer
+        big
         totalSeconds={total}
         steps={steps}
         nowLabel={bySpeed ? "Set to" : "Now"}
@@ -202,18 +206,16 @@ export function CardioRun({
             <span className="text-[15px] font-semibold">{inRun ? "This run" : "Next run"}</span>
             <span className="text-[13px] text-(--muted)">{offset === 0 ? "On plan" : `${showOffset} from plan`}</span>
           </div>
-          <div className="flex items-center gap-3">
-            <button type="button" onClick={() => nudge(-stepKmh)} className="btn btn-secondary h-14 w-16 shrink-0 px-0 text-[28px] font-semibold" aria-label="Slower">
+          <div className="num text-center text-[40px] leading-none">{beltNow != null ? showSpeed(beltNow) : "—"}</div>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" onClick={() => nudge(-stepKmh)} className="btn btn-secondary h-16 px-0 text-[30px] font-semibold" aria-label="Slower">
               −
             </button>
-            <div className="min-w-0 flex-1 text-center">
-              <div className="num text-[32px] leading-none">{beltNow != null ? showSpeed(beltNow) : "—"}</div>
-              <div className="mt-1 text-[12px] text-(--muted)">Every run step moves with it. Walks stay at 4.5</div>
-            </div>
-            <button type="button" onClick={() => nudge(stepKmh)} className="btn btn-secondary h-14 w-16 shrink-0 px-0 text-[28px] font-semibold" aria-label="Faster">
+            <button type="button" onClick={() => nudge(stepKmh)} className="btn btn-secondary h-16 px-0 text-[30px] font-semibold" aria-label="Faster">
               +
             </button>
           </div>
+          <div className="text-center text-[12px] text-(--muted)">Every run step moves with it. Walks stay at 4.5</div>
           <div className="flex items-baseline justify-between text-[13px] text-(--muted)">
             <span>
               So far <span className="num text-[16px] text-(--foreground)">{showKm(kmSoFar)}</span>
@@ -224,17 +226,19 @@ export function CardioRun({
           </div>
         </div>
       )}
-      <p className="text-[13px] text-(--muted)">
-        {bySpeed
-          ? "Heart rate wins. If the speed puts you above the range, slow down. It logs itself when the timer ends."
-          : "Go by heart rate and feel, no machine numbers needed. It logs itself when the timer ends."}
-      </p>
-      {others.length > 0 && (
+      {!started && (
+        <p className="text-[13px] text-(--muted)">
+          {bySpeed
+            ? "Heart rate wins. If the speed puts you above the range, slow down. It logs itself when the timer ends."
+            : "Go by heart rate and feel, no machine numbers needed. It logs itself when the timer ends."}
+        </p>
+      )}
+      {others.length > 0 && (!started || showSwitch) && (
         <div className="space-y-1.5">
           <div className="label">{started ? "Switch, keeping the time done" : "Do it as"}</div>
           <div className="flex flex-wrap gap-1.5">
             {others.map((o) => (
-              <button key={o.machine} type="button" onClick={() => switchTo(o)} className="chip h-10 px-4 text-[14px]">
+              <button key={o.machine} type="button" onClick={() => switchTo(o)} className="chip h-11 px-4 text-[14px]">
                 {MACHINE_NAMES[o.machine]}
               </button>
             ))}
@@ -242,19 +246,44 @@ export function CardioRun({
           <p className="text-[12px] text-(--muted)">Same session either way. It counts as {session.title.toLowerCase().split(",")[0]} whichever way you do it.</p>
         </div>
       )}
-      <button
-        type="button"
-        disabled={pending}
-        onClick={() =>
-          log(
-            started ? Math.max(1, Math.round(elapsed.current / 60000)) : session.minutes,
-            hasRunSteps ? (started ? kmAfter(session.steps, Math.floor(elapsed.current / 1000), changes) : kmTotal) : null,
-          )
-        }
-        className="btn btn-secondary btn-block"
-      >
-        {pending ? "Saving…" : started ? "Stop and log what I did" : `Log ${session.minutes} min without the timer`}
-      </button>
+      {/* mid-run the small things fold away: one row of quiet actions, each needing a second tap */}
+      {started ? (
+        confirmStop ? (
+          <div className="card space-y-3 p-4">
+            <p className="text-[15px] font-semibold">Stop here and log {Math.max(1, Math.round(elapsedS / 60))} min?</p>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => setConfirmStop(false)} className="btn btn-secondary h-12">
+                Keep going
+              </button>
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => log(Math.max(1, Math.round(elapsed.current / 60000)), hasRunSteps ? kmAfter(session.steps, Math.floor(elapsed.current / 1000), changes) : null)}
+                className="btn btn-primary h-12"
+              >
+                {pending ? "Saving…" : "Stop and log"}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex items-center justify-between gap-3 pt-2">
+            {others.length > 0 ? (
+              <button type="button" onClick={() => setShowSwitch((v) => !v)} className="h-11 px-2 text-[14px] font-semibold text-(--muted)">
+                {showSwitch ? "Hide the switch" : "Switch machine"}
+              </button>
+            ) : (
+              <span />
+            )}
+            <button type="button" onClick={() => setConfirmStop(true)} className="h-11 px-2 text-[14px] font-semibold text-(--muted)">
+              Stop early
+            </button>
+          </div>
+        )
+      ) : (
+        <button type="button" disabled={pending} onClick={() => log(session.minutes, hasRunSteps ? kmTotal : null)} className="btn btn-secondary btn-block">
+          {pending ? "Saving…" : `Log ${session.minutes} min without the timer`}
+        </button>
+      )}
       {error && <p className="text-[13px] text-(--danger)">{error}</p>}
     </div>
   );

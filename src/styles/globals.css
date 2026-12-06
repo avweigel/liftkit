@@ -18,7 +18,7 @@
   --foreground: light-dark(#111a26, #e9eef4);
   --muted: light-dark(#5b6879, #8d9bb0);
   --faint: light-dark(#8d98a8, #5d6c82);
-  --border: light-dark(#dbe1e9, #223246);
+  --border: light-dark(#e3e8ef, #223246);
 
   /* dawn (default accent) */
   --accent: light-dark(#c25e1c, #ffb067);

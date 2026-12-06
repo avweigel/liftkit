@@ -422,13 +422,14 @@ export function SessionLogger({
     <SidedContext.Provider value={sided}>
     <CurrentSetContext.Provider value={finished ? null : currentKey}>
     <div className="space-y-5">
-      <ProgressHeader
+      <ProgressHeader done={workingSetsLogged} total={totalSets} />
+      <BottomBar
         done={workingSetsLogged}
         total={totalSets}
         restOn={restOn}
         onToggleRest={() => setRestOn((v) => !v)}
         // a day with no rest anywhere (mobility) has nothing to toggle
-        finished={finished || !exercises.some((e) => (e.rest_seconds ?? 0) > 0)}
+        canRest={!finished && exercises.some((e) => (e.rest_seconds ?? 0) > 0)}
       />
 
       {exercises.length === 0 && (
@@ -566,7 +567,7 @@ export function SessionLogger({
           onClick={() => setRestSecondsLeft(null)}
           aria-label="Skip rest"
           className="fixed left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full bg-(--foreground) py-2 pr-4 pl-3 text-(--background) shadow-lg"
-          style={{ bottom: "calc(env(safe-area-inset-bottom) + 1.25rem)" }}
+          style={{ bottom: "calc(env(safe-area-inset-bottom) + 4.5rem)" }}
         >
           <span className="text-[13px] font-semibold opacity-70">Rest</span>
           <span className="num text-[22px] leading-none">{formatRest(restSecondsLeft)}</span>
@@ -677,7 +678,7 @@ function JumpToCurrent({
       }
       aria-label={`Back to your current set: ${label}`}
       className="fixed left-1/2 z-30 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-2 rounded-full border border-(--accent-line) bg-(--surface) py-2.5 pr-4 pl-3 shadow-lg transition-[bottom] duration-200"
-      style={{ bottom: `calc(env(safe-area-inset-bottom) + ${raised ? "5rem" : "1.25rem"})` }}
+      style={{ bottom: `calc(env(safe-area-inset-bottom) + ${raised ? "8rem" : "4.5rem"})` }}
     >
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-(--accent)" aria-hidden>
         {away === "up" ? <path d="M12 19V5M5 12l7-7 7 7" /> : <path d="M12 5v14M5 12l7 7 7-7" />}
@@ -687,45 +688,58 @@ function JumpToCurrent({
   );
 }
 
-function ProgressHeader({
+function ProgressHeader({ done, total }: { done: number; total: number }) {
+  const pct = total === 0 ? 0 : Math.min(100, (done / total) * 100);
+  return (
+    <div className="sticky top-0 z-10 -mx-4 bg-(--background)/94 px-4 pt-[max(env(safe-area-inset-top),0.5rem)] pb-2 backdrop-blur-md">
+      <div className="h-1.5 overflow-hidden rounded-full bg-(--surface-2)">
+        <div
+          className={`h-full rounded-full transition-[width] duration-300 ${pct >= 100 ? "bg-(--ok)" : "bg-(--accent)"}`}
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
+// the set count and the rest toggle live at the bottom, under the thumb,
+// where the floating pills also sit. the header is just the line.
+function BottomBar({
   done,
   total,
   restOn,
   onToggleRest,
-  finished,
+  canRest,
 }: {
   done: number;
   total: number;
   restOn: boolean;
   onToggleRest: () => void;
-  finished: boolean;
+  canRest: boolean;
 }) {
-  const pct = total === 0 ? 0 : Math.min(100, (done / total) * 100);
   return (
-    <div className="sticky top-0 z-10 -mx-4 bg-(--background)/94 px-4 pt-[max(env(safe-area-inset-top),0.5rem)] pb-3 backdrop-blur-md">
-      <div className="flex items-center justify-between gap-3">
+    <div
+      className="fixed inset-x-0 bottom-0 z-20 border-t border-(--border) bg-(--background)/92 backdrop-blur-md"
+      style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+    >
+      <div className="mx-auto flex h-14 max-w-lg items-center justify-between gap-3 px-4">
         <div className="flex items-baseline gap-1.5">
-          <span className="num text-[26px] leading-none">{done}</span>
+          <span className="num text-[24px] leading-none">{done}</span>
           <span className="text-[14px] text-(--muted)">
             of <span className="num text-[16px]">{total}</span> sets
           </span>
         </div>
-        {!finished && (
+        {canRest && (
           <button
             type="button"
             onClick={onToggleRest}
             aria-pressed={restOn}
-            className={`chip h-8 px-3 text-[13px] ${restOn ? "chip-accent" : ""}`}
+            className={`flex h-10 items-center gap-2 rounded-full px-3.5 text-[14px] font-semibold ${restOn ? "bg-(--accent-soft) text-(--accent)" : "bg-(--surface-2) text-(--muted)"}`}
           >
+            <span className={`h-2.5 w-2.5 rounded-full ${restOn ? "bg-(--accent)" : "border border-current"}`} aria-hidden />
             Rest timer {restOn ? "on" : "off"}
           </button>
         )}
-      </div>
-      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-(--surface-2)">
-        <div
-          className={`h-full rounded-full transition-[width] duration-300 ${pct >= 100 ? "bg-(--ok)" : "bg-(--accent)"}`}
-          style={{ width: `${pct}%` }}
-        />
       </div>
     </div>
   );
@@ -1061,7 +1075,7 @@ function ExerciseHeader({
         <div className="min-w-0 flex-1">
           <Link
             href={`/exercises/${exercise.exercise_id}`}
-            className="display block text-[21px] hover:underline"
+            className="display block text-[24px] hover:underline"
           >
             {exercise.name}
           </Link>

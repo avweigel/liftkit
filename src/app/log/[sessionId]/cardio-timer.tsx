@@ -106,7 +106,10 @@ export function CardioTimer({
   onElapsed,
   onStepEnd,
   persistKey,
+  big = false,
 }: {
+  // treadmill mode: controls sized for a jostling thumb
+  big?: boolean;
   onElapsed?: (ms: number) => void;
   // called once for each step as it finishes, in order
   onStepEnd?: (index: number) => void;
@@ -422,7 +425,7 @@ export function CardioTimer({
 
       {steps.length > 1 && started && !doneAll && (
         <div className="grid grid-cols-2 gap-1.5">
-          <button type="button" onClick={back} className="btn btn-ghost btn-sm" aria-label="Back to the previous step">
+          <button type="button" onClick={back} className={`btn btn-ghost ${big ? "h-12" : "btn-sm"}`} aria-label="Back to the previous step">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
               <path d="M15 6l-6 6 6 6" />
             </svg>
@@ -432,7 +435,7 @@ export function CardioTimer({
             type="button"
             onClick={() => jumpTo(stepIndex + 1)}
             disabled={stepIndex >= steps.length - 1}
-            className="btn btn-ghost btn-sm"
+            className={`btn btn-ghost ${big ? "h-12" : "btn-sm"}`}
             aria-label="Skip to the next step"
           >
             Next
@@ -459,7 +462,7 @@ export function CardioTimer({
                   Restart
                 </button>
               )}
-              <button type="button" onClick={pause} className="btn btn-secondary btn-sm">
+              <button type="button" onClick={pause} className={`btn btn-secondary ${big ? "h-14 min-w-36 text-[17px]" : "btn-sm"}`}>
                 Pause
               </button>
             </>
@@ -475,7 +478,7 @@ export function CardioTimer({
                   Own pace
                 </button>
               )}
-              <button type="button" onClick={start} className="btn btn-primary btn-sm">
+              <button type="button" onClick={start} className={`btn btn-primary ${big ? "h-14 min-w-36 text-[17px]" : "btn-sm"}`}>
                 {doneAll ? "Again" : started ? "Resume" : "Start timer"}
               </button>
             </>

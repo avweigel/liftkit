@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Bar, BarChart, Cell, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Line, LineChart, ResponsiveContainer, YAxis } from "recharts";
 import { PainScore } from "@/components/pain-score";
 
 export type WeekRow = {
@@ -23,14 +23,6 @@ export type LiftRow = {
   points: Array<{ date: string; weight: number | null; reps: number }>;
 };
 
-const tooltipStyle = {
-  background: "var(--surface)",
-  border: "1px solid var(--border)",
-  borderRadius: 12,
-  fontSize: 13,
-  color: "var(--foreground)",
-};
-
 // running and the handstand are the two things in this program worth a
 // chart. the lifts get a line each, the library is underneath.
 export function RunningProgress({ weeks, goalRuns }: { weeks: WeekRow[]; goalRuns: number }) {
@@ -39,7 +31,6 @@ export function RunningProgress({ weeks, goalRuns }: { weeks: WeekRow[]; goalRun
   const longs = weeks.filter((w) => w.longMinutes != null);
   const firstLong = longs[0];
   const lastLong = longs[longs.length - 1];
-  const tick = { fill: "var(--muted)", fontSize: 11 };
 
   return (
     <section className="card space-y-4 p-4">
@@ -58,69 +49,71 @@ export function RunningProgress({ weeks, goalRuns }: { weeks: WeekRow[]; goalRun
         />
       </div>
 
-      <div>
-        <div className="mb-1 flex items-baseline justify-between">
-          <span className="text-[14px] font-semibold">Long run, minutes</span>
-          <span className="text-[12px] text-(--muted)">one a week, five more each time</span>
-        </div>
-        <div className="h-36 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={weeks} margin={{ top: 8, right: 4, left: -6, bottom: 0 }} barCategoryGap={2}>
-              <XAxis dataKey="label" tick={tick} tickLine={false} axisLine={false} interval="preserveStartEnd" />
-              <YAxis tick={tick} tickLine={false} axisLine={false} width={34} tickCount={4} allowDecimals={false} domain={[0, "auto"]} />
-              <Tooltip
-                cursor={{ fill: "var(--surface-2)" }}
-                contentStyle={tooltipStyle}
-                labelStyle={{ color: "var(--muted)" }}
-                itemStyle={{ color: "var(--foreground)" }}
-                formatter={(v, _n, item) => {
-                  const row = item.payload as WeekRow;
-                  return [`${v} min${row.longKm ? `, ${row.longKm.toFixed(1)} km` : ""}`, "Long run"];
-                }}
-                labelFormatter={(l) => `Week of ${l}`}
-              />
-              <Bar dataKey="longMinutes" radius={[4, 4, 0, 0]} isAnimationActive={false}>
-                {weeks.map((w, i) => (
-                  <Cell key={w.week} fill={i === weeks.length - 1 ? "var(--accent)" : "var(--accent-soft)"} stroke={i === weeks.length - 1 ? "none" : "var(--accent-line)"} />
-                ))}
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-      </div>
+      <WeekStrips
+        title="Long run, minutes"
+        note="one a week, five more each time"
+        weeks={weeks}
+        value={(w) => w.longMinutes}
+        format={(w) => (w.longMinutes == null ? "" : `${w.longMinutes} min`)}
+      />
 
-      <div>
-        <div className="mb-1 flex items-baseline justify-between">
-          <span className="text-[14px] font-semibold">Km per week</span>
-          <span className="text-[12px] text-(--muted)">all runs together</span>
-        </div>
-        <div className="h-28 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={weeks} margin={{ top: 8, right: 4, left: -6, bottom: 0 }} barCategoryGap={2}>
-              <XAxis dataKey="label" tick={tick} tickLine={false} axisLine={false} interval="preserveStartEnd" />
-              <YAxis tick={tick} tickLine={false} axisLine={false} width={34} tickCount={3} allowDecimals={false} domain={[0, "auto"]} />
-              <Tooltip
-                cursor={{ fill: "var(--surface-2)" }}
-                contentStyle={tooltipStyle}
-                labelStyle={{ color: "var(--muted)" }}
-                itemStyle={{ color: "var(--foreground)" }}
-                formatter={(v, _n, item) => {
-                  const row = item.payload as WeekRow;
-                  return [`${Number(v).toFixed(1)} km in ${row.runs} run${row.runs === 1 ? "" : "s"}`, "Week"];
-                }}
-                labelFormatter={(l) => `Week of ${l}`}
-              />
-              <Bar dataKey="km" radius={[4, 4, 0, 0]} isAnimationActive={false}>
-                {weeks.map((w, i) => (
-                  <Cell key={w.week} fill={i === weeks.length - 1 ? "var(--accent)" : "var(--accent-soft)"} stroke={i === weeks.length - 1 ? "none" : "var(--accent-line)"} />
-                ))}
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-        <p className="mt-1 text-[12px] text-(--muted)">Runs logged without a distance count their planned kilometres.</p>
-      </div>
+      <WeekStrips
+        title="Km per week"
+        note="all runs together"
+        weeks={weeks}
+        value={(w) => (w.runs > 0 ? w.km : null)}
+        format={(w) => (w.runs > 0 ? `${w.km.toFixed(1)} km` : "")}
+      />
+      <p className="text-[12px] text-(--muted)">Runs logged without a distance count their planned kilometres.</p>
     </section>
+  );
+}
+
+// the same strip as the Today ribbon, one per week: as long as the number,
+// the current week in the accent. the number sits at the end of its bar.
+function WeekStrips({
+  title,
+  note,
+  weeks,
+  value,
+  format,
+}: {
+  title: string;
+  note: string;
+  weeks: WeekRow[];
+  value: (w: WeekRow) => number | null;
+  format: (w: WeekRow) => string;
+}) {
+  const max = Math.max(1, ...weeks.map((w) => value(w) ?? 0));
+  return (
+    <div>
+      <div className="mb-2 flex items-baseline justify-between">
+        <span className="text-[14px] font-semibold">{title}</span>
+        <span className="text-[12px] text-(--muted)">{note}</span>
+      </div>
+      <ul className="space-y-1.5">
+        {weeks.map((w, i) => {
+          const v = value(w);
+          const last = i === weeks.length - 1;
+          return (
+            <li key={w.week} className="flex items-center gap-2">
+              <span className={`num w-12 shrink-0 text-[12px] ${last ? "text-(--foreground)" : "text-(--muted)"}`}>{w.label}</span>
+              <span className="flex h-2.5 flex-1 items-center">
+                {v != null && v > 0 ? (
+                  <span
+                    className={`block h-full rounded-full ${last ? "bg-(--accent)" : "bg-(--accent-soft) ring-1 ring-inset ring-(--accent-line)"}`}
+                    style={{ width: `${Math.max(4, (v / max) * 100)}%` }}
+                  />
+                ) : (
+                  <span className="block h-px w-full bg-(--border)" />
+                )}
+              </span>
+              <span className={`num w-20 shrink-0 text-right text-[12px] ${last ? "text-(--foreground)" : "text-(--muted)"}`}>{format(w)}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 
