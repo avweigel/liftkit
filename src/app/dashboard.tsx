@@ -228,6 +228,8 @@ export async function Dashboard({ userId }: Props) {
   // stretch bracket it either way
   const liftingDay = !!todayDay && todayProfile?.kind !== "core";
   const runPlanned = !!effToday.run;
+  // "no run today" was chosen by hand: nothing missed gets offered either
+  const runOff = overrides.get(local.iso)?.run === "none";
   const runToday = runPlanned || cardioTonight.length > 0;
   const gymDay = liftingDay || runPlanned;
   const dayKind = todayProfile?.kind ?? "other";
@@ -243,12 +245,13 @@ export async function Dashboard({ userId }: Props) {
   const blockSteps: Record<DayBlock, Array<{ key: string; show: boolean; done: boolean }>> = {
     strength: [
       { key: "warmup", show: gymDay, done: !!routine("warmup") },
-      { key: "workout", show: !!todayDay || !runPlanned || ownWorkout, done: !!todaySession?.finished_at },
+      // a rest isn't a step: the row with the swap covers it
+      { key: "workout", show: !!todayDay || ownWorkout, done: !!todaySession?.finished_at },
     ],
     core: [{ key: "core", show: !!core, done: !!core?.doneToday }],
     // no run planned and nothing missed: the walk is there if you want it,
     // but it doesn't hold up the morning
-    cardio: [{ key: "cardio", show: runToday || running.pick !== "walk", done: cardioTonight.length > 0 || routine("cardio") === "skipped" }],
+    cardio: [{ key: "cardio", show: runToday || (running.pick !== "walk" && !runOff), done: cardioTonight.length > 0 || routine("cardio") === "skipped" }],
   };
   const steps = [...dayOrder.flatMap((b) => blockSteps[b]), { key: "cooldown", show: gymDay, done: !!routine("cooldown") }].filter((st) => st.show);
   const lastDone = steps.reduce((acc, st, i) => (st.done ? i : acc), -1);
@@ -360,7 +363,7 @@ export async function Dashboard({ userId }: Props) {
           }
         : null;
     if (key === "workout")
-      return !todayDay && runPlanned && !ownWorkout
+      return !todayDay && !ownWorkout
         ? null
         : {
         key,
@@ -384,7 +387,7 @@ export async function Dashboard({ userId }: Props) {
           }
         : null;
     if (key === "cardio")
-      return !runToday && running.pick === "walk"
+      return !runToday && (running.pick === "walk" || runOff)
         ? null
         : {
         key,
@@ -404,7 +407,7 @@ export async function Dashboard({ userId }: Props) {
   const nowKey = nowStep?.key ?? null;
   // the one button: whatever comes next
   const cta: { label: string; href?: string; startDayId?: string; done?: boolean } = !nowStep
-    ? { label: "Done for today", done: true }
+    ? { label: morningSteps.length === 0 ? "Nothing planned, enjoy it" : "Done for today", done: true }
     : nowStep.key === "warmup" || nowStep.key === "workout"
       ? todaySession
         ? { label: "Continue the workout", href: `/log/${todaySession.id}` }
@@ -467,6 +470,7 @@ export async function Dashboard({ userId }: Props) {
           todayDay={todayDay}
           todaySession={todaySession}
           title={ownWorkout ? "Your own workout" : todayDay ? formatDayLabel(todayDay.day_number, todayDay.name).name : effToday.run ? `${SESSION_TITLES[effToday.run]} day` : "Rest day"}
+          changed={effToday.changed}
           swaps={swapOptions}
           tomorrow={tomorrowDay ? formatDayLabel(tomorrowDay.day_number, tomorrowDay.name).name : tomorrowRun?.planned ? SESSION_TITLES[tomorrowRun.planned] : "Rest day"}
         />
@@ -530,6 +534,7 @@ export function MorningCard({
   title,
   tomorrow,
   swaps,
+  changed = false,
 }: {
   steps: Array<{ key: string; title: string; line: string; state: StepState; href: string | null; minutes: number }>;
   cta: { label: string; href?: string; startDayId?: string; done?: boolean };
@@ -539,6 +544,7 @@ export function MorningCard({
   title: string;
   tomorrow: string;
   swaps?: SwapOptions;
+  changed?: boolean;
 }) {
   const hours = Math.floor(minutes / 60);
   const mins = minutes % 60;
@@ -549,7 +555,10 @@ export function MorningCard({
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 className="display text-[34px] leading-none">{title}</h2>
-            <div className="label mt-1.5">{left}</div>
+            <div className="label mt-1.5">
+              {left}
+              {changed ? ", changed from the plan" : ""}
+            </div>
           </div>
           {swaps && <DayChange options={swaps} />}
         </div>

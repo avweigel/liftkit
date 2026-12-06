@@ -45,7 +45,11 @@ export function WeekRail({ days, selected }: { days: RailDay[]; selected?: strin
                   {d.lift && <Dot done={d.liftDone} />}
                   {d.run && <Dot done={d.runDone} />}
                   {d.core && <Dot done={d.coreDone} />}
-                  {d.changed && <span className="ml-0.5 h-1.5 w-1.5 rounded-sm bg-(--accent)" title="changed" />}
+                  {d.changed && (
+                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" className="ml-0.5 text-(--accent)" aria-label="Changed from the plan">
+                      <path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4" />
+                    </svg>
+                  )}
                 </span>
               </Link>
             </li>
