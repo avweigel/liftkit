@@ -202,7 +202,23 @@ export function CardioTimer({
         wakeRef.current = null;
       }
     }, 250);
-    return () => clearInterval(id);
+    // coming back from the lock screen: read the clock at once, and take
+    // the screen lock again (the browser drops it in the background)
+    const back = () => {
+      if (document.visibilityState !== "visible") return;
+      setNow(Date.now());
+      if (!wakeRef.current)
+        keepAwake().then((lock) => {
+          wakeRef.current = lock;
+        });
+    };
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("focus", back);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", back);
+      window.removeEventListener("focus", back);
+    };
   }, [endAt, totalMs, steps.length, persistKey]);
 
   // one beep when it's time to change the incline
