@@ -25,7 +25,7 @@ const RUNS: SessionId[] = ["easy", "strides", "intervals", "long", "walk"];
 // from one button by the title. the sheet lists the real alternatives:
 // another day's lift, one of your templates, a workout you build as you
 // go, another run, another core, or nothing.
-export function DaySwaps({ kind, options }: { kind: Kind; options: SwapOptions }) {
+export function DaySwaps({ kind, options, compact = false }: { kind: Kind; options: SwapOptions; compact?: boolean }) {
   const [open, setOpen] = useState(false);
   if (kind === "workout" && options.liftStarted) return null;
   const title = kind === "workout" ? "lift" : kind === "cardio" ? "run" : "core";
@@ -34,10 +34,14 @@ export function DaySwaps({ kind, options }: { kind: Kind; options: SwapOptions }
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex h-9 shrink-0 items-center gap-1 rounded-full px-2.5 text-[13px] font-semibold text-(--accent)"
+        className={
+          compact
+            ? "h-8 shrink-0 rounded-full px-2 text-[12px] font-semibold text-(--muted) hover:text-(--foreground)"
+            : "flex h-9 shrink-0 items-center gap-1 rounded-full px-2.5 text-[13px] font-semibold text-(--accent)"
+        }
         aria-label={`Change today's ${title}`}
       >
-        <SwapIcon />
+        {!compact && <SwapIcon />}
         Swap
       </button>
       {open && <SwapSheet kinds={[kind]} options={options} onClose={() => setOpen(false)} />}

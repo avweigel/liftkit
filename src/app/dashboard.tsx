@@ -32,6 +32,7 @@ import { CORE_BY_WEEKDAY, coreByLetter, resolveDay, type DayOverride } from "@/l
 import { WeekRail, type RailDay } from "./week-rail";
 import { DayChange, DaySwaps, type SwapOptions } from "./day-swaps";
 import { DayOrderControl } from "./day-order-control";
+import { RowActions, type RowAction } from "./row-actions";
 
 type SessionRow = {
   id: string;
@@ -350,7 +351,7 @@ export async function Dashboard({ userId }: Props) {
   const warmupMinutes = Math.round((warmupPick.seconds ?? 480) / 60);
   const coreMinutes = /after the run/i.test(core?.suggested.name ?? "") ? 10 : 15;
   const sessionHref = todaySession ? `/log/${todaySession.id}` : null;
-  type MorningStep = { key: string; title: string; line: string; state: StepState; href: string | null; minutes: number };
+  type MorningStep = { key: string; title: string; line: string; state: StepState; href: string | null; minutes: number; action: RowAction };
   const stepFor = (key: string): MorningStep | null => {
     if (key === "warmup")
       return gymDay
@@ -361,6 +362,7 @@ export async function Dashboard({ userId }: Props) {
             state: stateOf("warmup"),
             href: "/warmup",
             minutes: warmupMinutes,
+            action: { primary: { label: "Start", href: "/warmup" }, done: { kind: "warmup" }, skip: { kind: "warmup" }, undo: { kind: "warmup" } },
           }
         : null;
     if (key === "workout")
@@ -373,9 +375,24 @@ export async function Dashboard({ userId }: Props) {
         state: stateOf("workout"),
         href: sessionHref,
         minutes: workoutMinutes,
+        action: {
+          primary: todaySession ? { label: "Continue", href: `/log/${todaySession.id}` } : todayDay ? { label: "Start", startDayId: todayDay.id } : null,
+          skip: todaySession ? undefined : { lift: true },
+          swap: "workout",
+        },
       };
     if (key === "cooldown")
-      return gymDay && cooldownPick ? { key, title: "Stretch", line: cooldownPick.name, state: stateOf("cooldown"), href: "/cooldown", minutes: cooldownMinutes } : null;
+      return gymDay && cooldownPick
+        ? {
+            key,
+            title: "Stretch",
+            line: cooldownPick.name,
+            state: stateOf("cooldown"),
+            href: "/cooldown",
+            minutes: cooldownMinutes,
+            action: { primary: { label: "Start", href: "/cooldown" }, done: { kind: "cooldown" }, skip: { kind: "cooldown" }, undo: { kind: "cooldown" } },
+          }
+        : null;
     if (key === "core")
       return core
         ? {
@@ -385,6 +402,11 @@ export async function Dashboard({ userId }: Props) {
             state: stateOf("core"),
             href: core.openToday ? `/log/${core.openToday.id}` : null,
             minutes: coreMinutes,
+            action: {
+              primary: core.openToday ? { label: "Continue", href: `/log/${core.openToday.id}` } : { label: "Start", startDayId: core.suggested.id },
+              skip: core.openToday ? undefined : { core: true },
+              swap: "core",
+            },
           }
         : null;
     if (key === "cardio")
@@ -397,6 +419,12 @@ export async function Dashboard({ userId }: Props) {
         state: stateOf("cardio"),
         href: cardioFit ? `/cardio?session=${running.pick}&machine=${cardioFit.machine}` : null,
         minutes: cardioTonight.length > 0 ? (cardioTonight[0].minutes ?? cardioSession?.minutes ?? 0) : (cardioSession?.minutes ?? 0),
+        action: {
+          primary: cardioFit ? { label: "Open", href: `/cardio?session=${running.pick}&machine=${cardioFit.machine}` } : null,
+          skip: { kind: "cardio" },
+          undo: cardioTonight.length > 0 ? undefined : { kind: "cardio" },
+          swap: "cardio",
+        },
       };
     return null;
   };
@@ -473,6 +501,7 @@ export async function Dashboard({ userId }: Props) {
           title={ownWorkout ? "Your own workout" : todayDay ? formatDayLabel(todayDay.day_number, todayDay.name).name : effToday.run ? `${SESSION_TITLES[effToday.run]} day` : "Rest day"}
           changed={effToday.changed}
           order={savedOrder}
+          date={local.iso}
           swaps={swapOptions}
           tomorrow={[
             tomorrowDay ? formatDayLabel(tomorrowDay.day_number, tomorrowDay.name).name : null,
@@ -546,12 +575,14 @@ export function MorningCard({
   swaps,
   changed = false,
   order,
+  date,
 }: {
-  steps: Array<{ key: string; title: string; line: string; state: StepState; href: string | null; minutes: number }>;
+  steps: Array<{ key: string; title: string; line: string; state: StepState; href: string | null; minutes: number; action?: RowAction }>;
   cta: { label: string; href?: string; startDayId?: string; done?: boolean };
   minutes: number;
   todayDay: PlanDay | null;
   todaySession: SessionRow | null;
+  date: string;
   title: string;
   tomorrow: string;
   tomorrowHref?: string;
@@ -587,13 +618,14 @@ export function MorningCard({
                   <span className={`block text-[16px] font-semibold leading-tight ${st.state === "done" ? "text-(--muted)" : ""}`}>{st.title}</span>
                   <span className="block truncate text-[14px] text-(--muted)">{st.line}</span>
                 </span>
-                {st.minutes > 0 && <span className={`num shrink-0 text-[15px] ${st.state === "later" ? "text-(--faint)" : "text-(--muted)"}`}>{st.minutes} min</span>}
+                {st.minutes > 0 && st.state !== "done" && (
+                  <span className={`num shrink-0 text-[14px] ${st.state === "later" ? "text-(--faint)" : "text-(--muted)"}`}>{st.minutes} min</span>
+                )}
               </>
             );
-            const cls = `flex min-h-[52px] min-w-0 flex-1 items-center gap-3 py-2 ${st.state === "now" ? "text-(--foreground)" : ""}`;
-            const swapKind = st.key === "workout" ? "workout" : st.key === "cardio" ? "cardio" : st.key === "core" ? "core" : null;
+            const cls = `flex min-h-[56px] min-w-0 flex-1 items-center gap-3 py-2.5 ${st.state === "now" ? "text-(--foreground)" : ""}`;
             return (
-              <li key={st.key} className="flex items-center gap-1">
+              <li key={st.key} className="flex items-center gap-2">
                 {st.href ? (
                   <Link href={st.href} className={cls}>
                     {inner}
@@ -601,7 +633,7 @@ export function MorningCard({
                 ) : (
                   <div className={cls}>{inner}</div>
                 )}
-                {swaps && swapKind && st.state !== "done" && <DaySwaps kind={swapKind} options={swaps} />}
+                {st.action && <RowActions action={st.action} state={st.state} date={date} swaps={swaps} />}
               </li>
             );
           })}
