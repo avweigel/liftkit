@@ -107,6 +107,11 @@ type LibraryItem = {
   owner_id: string | null;
 };
 
+// the clock, read in event handlers only (the render stays pure)
+function nowMs() {
+  return Date.now();
+}
+
 type SessionSet = {
   id: string;
   exercise_id: string;
@@ -160,27 +165,66 @@ export function SessionLogger({
   );
   const [notes, setNotes] = useState(initialNotes);
   const [restOn, setRestOn] = useState(true);
-  const [restSecondsLeft, setRestSecondsLeft] = useState<number | null>(null);
+  // the rest is a point in time, not a count: the phone can lock or the
+  // app can go to the background and the clock still reads right when
+  // you come back. it survives a reload too.
+  const restKey = `liftkit.rest.${sessionId}`;
+  const [restEndsAt, setRestEndsAt] = useState<number | null>(null);
+  const [restNow, setRestNow] = useState(0);
   const [pending, startTransition] = useTransition();
 
-  const restTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   useEffect(() => {
-    if (restSecondsLeft === null) return;
-    if (restTimerRef.current) clearInterval(restTimerRef.current);
-    restTimerRef.current = setInterval(() => {
-      setRestSecondsLeft((s) => {
-        if (s === null) return null;
-        if (s <= 1) {
-          if (restTimerRef.current) clearInterval(restTimerRef.current);
-          return null;
-        }
-        return s - 1;
-      });
-    }, 1000);
+    try {
+      const saved = Number(window.localStorage.getItem(restKey) ?? "0");
+      if (saved > Date.now()) {
+        // restore after mount, like the other timers
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setRestEndsAt(saved);
+        setRestNow(Date.now());
+      } else window.localStorage.removeItem(restKey);
+    } catch {}
+  }, [restKey]);
+
+  useEffect(() => {
+    if (restEndsAt === null) return;
+    const tick = () => setRestNow(Date.now());
+    tick();
+    const id = setInterval(tick, 500);
+    document.addEventListener("visibilitychange", tick);
+    window.addEventListener("focus", tick);
     return () => {
-      if (restTimerRef.current) clearInterval(restTimerRef.current);
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", tick);
+      window.removeEventListener("focus", tick);
     };
-  }, [restSecondsLeft !== null]);
+  }, [restEndsAt]);
+
+  const restSecondsLeft = restEndsAt === null ? null : Math.max(0, Math.ceil((restEndsAt - restNow) / 1000));
+  useEffect(() => {
+    if (restEndsAt !== null && restNow >= restEndsAt) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setRestEndsAt(null);
+      try {
+        window.localStorage.removeItem(restKey);
+      } catch {}
+    }
+  }, [restEndsAt, restNow, restKey]);
+
+  const startRest = (seconds: number) => {
+    const t = nowMs();
+    const ends = t + seconds * 1000;
+    setRestNow(t);
+    setRestEndsAt(ends);
+    try {
+      window.localStorage.setItem(restKey, String(ends));
+    } catch {}
+  };
+  const clearRest = () => {
+    setRestEndsAt(null);
+    try {
+      window.localStorage.removeItem(restKey);
+    } catch {}
+  };
 
   // totalSets dedup by exercise_id: plan rows that collapsed to the same
   // exercise (e.g. an old import where "Tricep Kickback - L/R/bilateral"
@@ -329,7 +373,7 @@ export function SessionLogger({
       const restFor =
         exercises.find((e) => e.exercise_id === exerciseId)?.rest_seconds ??
         60;
-      setRestSecondsLeft(Math.max(15, restFor));
+      startRest(Math.max(15, restFor));
     }
     return id;
   };
@@ -565,7 +609,7 @@ export function SessionLogger({
       {restOn && restSecondsLeft !== null && (
         <button
           type="button"
-          onClick={() => setRestSecondsLeft(null)}
+          onClick={clearRest}
           aria-label="Skip rest"
           className="fixed left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full bg-(--foreground) py-2 pr-4 pl-3 text-(--background) shadow-lg"
           style={{ bottom: "calc(env(safe-area-inset-bottom) + 4.5rem)" }}
