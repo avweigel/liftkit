@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { isCluster, nextClusterTargets, targetsOf } from "@/lib/program/clusters";
 import { setInputSchema } from "@/lib/schemas/session";
 
 async function requireUser() {
@@ -37,6 +38,7 @@ export async function startSession(
 export async function finishSession(sessionId: string, notes?: string) {
   const { supabase } = await requireUser();
   const trimmed = (notes ?? "").trim();
+  await advanceClusters(supabase, sessionId);
   const { error } = await supabase
     .from("workout_sessions")
     .update({
@@ -171,4 +173,35 @@ function coerceIso(v: string | undefined): string | null {
   const d = new Date(v);
   if (isNaN(d.getTime())) return null;
   return d.toISOString();
+}
+
+// the cluster lifts write their next prescription back to the plan when
+// the workout is finished, so the next session asks for what was earned
+async function advanceClusters(supabase: Awaited<ReturnType<typeof createClient>>, sessionId: string) {
+  const { data: session } = await supabase.from("workout_sessions").select("plan_day_id").eq("id", sessionId).maybeSingle();
+  if (!session?.plan_day_id) return;
+  const { data: rows } = await supabase
+    .from("plan_day_exercises")
+    .select("id, exercise_id, prescribed_sets, prescribed_reps, prescribed_weight, notes")
+    .eq("day_id", session.plan_day_id);
+  const clusters = (rows ?? []).filter((r) => isCluster(r.notes));
+  if (clusters.length === 0) return;
+  const { data: sets } = await supabase
+    .from("session_sets")
+    .select("exercise_id, reps, is_warmup, logged_at")
+    .eq("session_id", sessionId)
+    .eq("is_warmup", false)
+    .order("logged_at", { ascending: true });
+  for (const row of clusters) {
+    const logged = (sets ?? []).filter((s) => s.exercise_id === row.exercise_id).map((s) => s.reps);
+    if (logged.length === 0) continue;
+    const targets = targetsOf(row.prescribed_sets, row.prescribed_reps);
+    const out = nextClusterTargets(targets, logged);
+    if (out.kind === "hold") continue;
+    const weight = out.kind === "load" ? Number(row.prescribed_weight ?? 0) + out.addKg : row.prescribed_weight;
+    await supabase
+      .from("plan_day_exercises")
+      .update({ prescribed_sets: out.targets.length, prescribed_reps: out.targets.join(", "), prescribed_weight: weight })
+      .eq("id", row.id);
+  }
 }

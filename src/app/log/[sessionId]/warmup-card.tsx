@@ -109,6 +109,7 @@ export default function WarmupCard({
               done={complete}
               onToggle={() => toggle("open")}
               onFinishTimer={() => markDone("open")}
+              autoStart={standalone}
               swapOpen={swapping}
               onSwap={() => setSwapping((v) => !v)}
               choices={warmupChoices().filter((c) => c.id !== opener.id)}
@@ -137,11 +138,13 @@ function WarmupRow({
   done,
   onToggle,
   onFinishTimer,
+  autoStart = false,
   swapOpen,
   onSwap,
   choices,
   onPick,
 }: {
+  autoStart?: boolean;
   item: WarmupItem;
   done: boolean;
   onToggle: () => void;
@@ -191,6 +194,7 @@ function WarmupRow({
         <div className="px-3 pb-3">
           <CardioTimer
             key={item.id}
+            autoStart={autoStart}
             persistKey={`liftkit.warmup.timer.${item.id}.${new Date().toISOString().slice(0, 10)}`}
             totalSeconds={item.steps ? timerSeconds(item.steps) : item.seconds}
             steps={item.steps ? withTransitions(item.steps) : item.setting ? [{ label: item.setting, sub: item.cue, seconds: item.seconds }] : []}

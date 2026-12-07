@@ -59,6 +59,7 @@ const SwapContext = createContext<{
 } | null>(null);
 const SessionIdContext = createContext<string>("");
 import { howTo } from "@/lib/program/how-to";
+import { describeTargets, isCluster, LADDER, nextClusterTargets, targetsOf } from "@/lib/program/clusters";
 import { saveSetup } from "@/lib/actions/setups";
 
 
@@ -875,6 +876,7 @@ function SoloExerciseCard({
         inEmom={!!parseIntervals(exercise.prescribed_sets, parseSetCode(exercise.notes).cleanNotes)}
         onRemoveExtra={onRemoveExtra}
         fold={fold}
+        sets={sets}
       />
       <SetList
         exercise={exercise}
@@ -1000,7 +1002,7 @@ function SupersetItem({
   }
   return (
     <div className="space-y-3 p-4">
-      <ExerciseHeader exercise={exercise} badge={badge} inEmom={inEmom} onRemoveExtra={onRemoveExtra} fold={fold} />
+      <ExerciseHeader exercise={exercise} badge={badge} inEmom={inEmom} onRemoveExtra={onRemoveExtra} fold={fold} sets={sets} />
       <SetList exercise={exercise} sets={sets} carrySets={carrySets} onUpsert={onUpsert} onDelete={onDelete} finished={finished} />
     </div>
   );
@@ -1052,9 +1054,12 @@ function ExerciseHeader({
   onRemoveExtra,
   inEmom = false,
   fold,
+  sets = [],
 }: {
   exercise: Exercise;
   badge: string | null;
+  // today's logged sets, for the lifts that read their own progress
+  sets?: SessionSet[];
   // the EMOM clock sets the rest, so the plan's rest time would mislead
   inEmom?: boolean;
   onRemoveExtra?: () => Promise<void> | void;
@@ -1179,6 +1184,7 @@ function ExerciseHeader({
         {!isBodyweight(exercise.name, exercise.equipment) && <SetupLine exerciseId={exercise.exercise_id} initial={exercise.setup ?? null} />}
       </div>
       {/palm rule/i.test(cleanNotes) && <PainScore context="handstand" label="Handstand pain this morning" />}
+      {isCluster(exercise.notes) && <ClusterLine exercise={exercise} sets={sets} />}
       {exercise.last_session && (
         <p className="text-[13px] text-(--muted)">
           {exercise.last_swap ? `Last time you did ${exercise.name}` : "Last time"}, {relativeDays(exercise.last_session.logged_at)}:{" "}
@@ -2766,4 +2772,28 @@ function isBodyweight(name: string, equipment: string | null): boolean {
 // as sentences
 function sentence(text: string): string {
   return text.replace(/(^|[.!?]\s+)([a-z])/g, (_, p, c: string) => p + c.toUpperCase());
+}
+
+// the cluster lifts show where they are on the ladder and what finishing
+// this session clean would earn. the next prescription is written to the
+// plan when the workout is finished, so it's already there next time.
+function ClusterLine({ exercise, sets }: { exercise: Exercise; sets: SessionSet[] }) {
+  const targets = targetsOf(exercise.prescribed_sets, exercise.prescribed_reps);
+  const logged = sets.filter((x) => !x.is_warmup).sort((a, b) => a.set_number - b.set_number).map((x) => x.reps);
+  const preview = nextClusterTargets(targets, logged);
+  const rung = LADDER.findIndex((r) => r.sets === targets.length);
+  const next = rung >= 0 && rung < LADDER.length - 1 ? LADDER[rung + 1] : null;
+  return (
+    <div className="rounded-xl bg-(--surface-2) px-3 py-2 text-[13px]">
+      <p>
+        <span className="font-semibold">Today: {describeTargets(targets)}.</span>{" "}
+        <span className="text-(--muted)">
+          Log only clean reps. Every set hit and the first open sets go up a rep next time{next ? `, then ${next.sets} x ${next.reps}` : ", then add weight"}.
+        </span>
+      </p>
+      {logged.length >= targets.length && (
+        <p className={`mt-1 font-semibold ${preview.kind === "hold" ? "text-(--muted)" : "text-(--ok)"}`}>{preview.reason}</p>
+      )}
+    </div>
+  );
 }

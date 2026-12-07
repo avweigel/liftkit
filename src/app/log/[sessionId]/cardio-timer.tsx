@@ -107,9 +107,12 @@ export function CardioTimer({
   onStepEnd,
   persistKey,
   big = false,
+  autoStart = false,
 }: {
   // treadmill mode: controls sized for a jostling thumb
   big?: boolean;
+  // the warm-up page: opening it is the signal to start the clock
+  autoStart?: boolean;
   onElapsed?: (ms: number) => void;
   // called once for each step as it finishes, in order
   onStepEnd?: (index: number) => void;
@@ -276,6 +279,23 @@ export function CardioTimer({
     setEndAt(t + left);
     saveTimer(persistKey, { endAt: t + left, leftMs: left });
   };
+
+  // the saved timer is restored in a mount effect first, so this waits a
+  // beat and only starts a clock that hasn't been touched today
+  const autoRef = useRef(false);
+  useEffect(() => {
+    if (!autoStart || autoRef.current) return;
+    autoRef.current = true;
+    const id = setTimeout(() => {
+      try {
+        if (persistKey && window.localStorage.getItem(persistKey)) return;
+      } catch {}
+      start();
+    }, 150);
+    return () => clearTimeout(id);
+    // start reads fresh state at fire time; the deps are the trigger only
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoStart]);
 
   const pause = () => {
     setLeftMs(remaining);
