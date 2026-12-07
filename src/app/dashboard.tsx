@@ -31,6 +31,7 @@ import { Horizon } from "@/components/horizon";
 import { CORE_BY_WEEKDAY, coreByLetter, resolveDay, type DayOverride } from "@/lib/program/effective";
 import { WeekRail, type RailDay } from "./week-rail";
 import { DayChange, DaySwaps, type SwapOptions } from "./day-swaps";
+import { DayOrderControl } from "./day-order-control";
 
 type SessionRow = {
   id: string;
@@ -471,6 +472,7 @@ export async function Dashboard({ userId }: Props) {
           todaySession={todaySession}
           title={ownWorkout ? "Your own workout" : todayDay ? formatDayLabel(todayDay.day_number, todayDay.name).name : effToday.run ? `${SESSION_TITLES[effToday.run]} day` : "Rest day"}
           changed={effToday.changed}
+          order={savedOrder}
           swaps={swapOptions}
           tomorrow={[
             tomorrowDay ? formatDayLabel(tomorrowDay.day_number, tomorrowDay.name).name : null,
@@ -543,6 +545,7 @@ export function MorningCard({
   tomorrowHref,
   swaps,
   changed = false,
+  order,
 }: {
   steps: Array<{ key: string; title: string; line: string; state: StepState; href: string | null; minutes: number }>;
   cta: { label: string; href?: string; startDayId?: string; done?: boolean };
@@ -554,6 +557,7 @@ export function MorningCard({
   tomorrowHref?: string;
   swaps?: SwapOptions;
   changed?: boolean;
+  order?: DayBlock[];
 }) {
   const hours = Math.floor(minutes / 60);
   const mins = minutes % 60;
@@ -650,6 +654,12 @@ export function MorningCard({
             </Link>
           </li>
         </ul>
+
+        {order && steps.some((st) => st.key === "cardio") && steps.some((st) => st.key === "core") && (
+          <div className="-mt-1 flex justify-end">
+            <DayOrderControl order={order} />
+          </div>
+        )}
 
         {cta.done ? (
           <div className="btn btn-secondary btn-block pointer-events-none opacity-70">{cta.label}</div>
