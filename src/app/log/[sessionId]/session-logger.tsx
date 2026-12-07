@@ -1451,13 +1451,17 @@ function SetList({
   const nextUp = rows.find((r) => !r.logged)?.n ?? null;
 
   const parsedNotes = parseSetCode(exercise.notes);
-  const cardio = parseCardio(exercise.prescribed_reps, parsedNotes.cleanNotes, parsedNotes.stepsText);
+  // a swap for this workout only: the slot's shape (a timed hold, a
+  // steps script) belonged to the planned exercise, so a plain lift
+  // swapped in logs reps, not seconds
+  const swappedToReps = !!exercise.swapped_from && !/\b(hold|plank|lever|hang|l-sit|sit|bridge|support|iso|carry|march)\b/i.test(exercise.name);
+  const cardio = swappedToReps ? null : parseCardio(exercise.prescribed_reps, parsedNotes.cleanNotes, parsedNotes.stepsText);
   // "200 m" is a distance, not reps, and needs no weight
   const metres = /^\s*\d+\s*m\s*$/i.test(exercise.prescribed_reps);
   const intervals = cardio
     ? null
     : parseIntervals(exercise.prescribed_sets, parsedNotes.cleanNotes, fastKmh ?? undefined);
-  const hold = cardio || intervals ? null : parseHold(exercise.prescribed_reps);
+  const hold = cardio || intervals || swappedToReps ? null : parseHold(exercise.prescribed_reps);
   const steps = hold ? holdSteps(hold, parseSteps(parsedNotes.stepsText)) : [];
   // what the number on a set row means when it isn't reps
   const rowSuffix = hold ? "s" : cardio ? "min" : null;

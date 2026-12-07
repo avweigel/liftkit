@@ -32,10 +32,18 @@ export async function swapExercise(input: unknown) {
   const supabase = await requireUser();
 
   if (updatePlan) {
-    const { error } = await supabase
-      .from("plan_day_exercises")
-      .update({ exercise_id: exerciseId })
-      .eq("id", planDayExerciseId);
+    // the old row's shape (a timed hold, a distance, a steps script) was
+    // written for the old exercise. a swap to a plain lift keeps the sets
+    // and gets a reps number, with the old note dropped
+    const { data: old } = await supabase.from("plan_day_exercises").select("prescribed_reps, notes").eq("id", planDayExerciseId).maybeSingle();
+    const { data: ex } = await supabase.from("exercises").select("name").eq("id", exerciseId).maybeSingle();
+    const patch: { exercise_id: string; prescribed_reps?: string; notes?: string | null } = { exercise_id: exerciseId };
+    if (old && !looksLikeHold(ex?.name ?? "") && shapeIsNotReps(old.prescribed_reps)) {
+      patch.prescribed_reps = "10";
+      const code = (old.notes ?? "").match(/^\s*\[[A-Z]\d+\]/)?.[0] ?? "";
+      patch.notes = code ? `${code} Swapped in. Set your own reps` : null;
+    }
+    const { error } = await supabase.from("plan_day_exercises").update(patch).eq("id", planDayExerciseId);
     if (error) throw new Error(error.message);
     await supabase
       .from("session_swaps")
@@ -66,4 +74,12 @@ export async function undoSwap(input: unknown) {
     .eq("plan_day_exercise_id", planDayExerciseId);
   if (error) throw new Error(error.message);
   revalidatePath(`/log/${sessionId}`);
+}
+
+function looksLikeHold(name: string): boolean {
+  return /\b(hold|plank|lever|hang|l-sit|sit|bridge|support|iso|carry|march|walk)\b/i.test(name);
+}
+
+function shapeIsNotReps(reps: string): boolean {
+  return /\b(s|sec|secs|seconds|min|mins|minutes|m|km|breaths|steps)\b/i.test(reps);
 }
