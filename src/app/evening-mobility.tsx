@@ -5,7 +5,6 @@ import { useState, useTransition } from "react";
 import { markRoutine, unmarkRoutine } from "@/lib/actions/routines";
 import { FLOWS, mobilityFlow, type MobilityFlow } from "@/lib/program/mobility";
 import { timerSeconds, withTransitions } from "@/lib/program/warmups";
-import { StepList } from "@/components/step-list";
 
 // the timer keeps its own state in browser storage, so browser only
 const CardioTimer = dynamic(() => import("@/app/log/[sessionId]/cardio-timer").then((m) => m.CardioTimer), { ssr: false });
@@ -58,9 +57,11 @@ export function EveningMobility({ suggested, status, dateIso }: { suggested: Mob
             <span className="num text-[14px] text-(--muted)">{flow.dose}</span>
           </div>
           {flow.detail && <p className="mt-0.5 text-[13px] text-(--muted)">{flow.detail}</p>}
-          <div className="mt-2">
-            <StepList steps={flow.steps} bring={flow.bring} />
-          </div>
+          {flow.bring && (
+            <p className="mt-2 text-[13px] text-(--muted)">
+              <span className="font-semibold text-(--foreground)">Bring:</span> {flow.bring}
+            </p>
+          )}
         </div>
         <button
           type="button"
@@ -96,6 +97,7 @@ export function EveningMobility({ suggested, status, dateIso }: { suggested: Mob
           persistKey={`liftkit.mobility.timer.${flow.id}.${dateIso}`}
           totalSeconds={timerSeconds(flow.steps)}
           steps={withTransitions(flow.steps)}
+          listSteps
           onComplete={() => save("done", flow.id)}
         />
       )}

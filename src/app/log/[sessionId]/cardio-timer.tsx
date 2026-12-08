@@ -108,7 +108,11 @@ export function CardioTimer({
   persistKey,
   big = false,
   autoStart = false,
+  listSteps = false,
 }: {
+  // the whole sequence under the clock, the current one lit: for the
+  // stretches, where knowing what's coming is half the point
+  listSteps?: boolean;
   // treadmill mode: controls sized for a jostling thumb
   big?: boolean;
   // the warm-up page: opening it is the signal to start the clock
@@ -482,6 +486,31 @@ export function CardioTimer({
         </div>
       )}
 
+      {listSteps && steps.length > 1 && (
+        <ol className="space-y-0.5">
+          {steps
+            .map((st, i) => ({ st, i }))
+            .filter(({ st }) => st.label !== "Get set")
+            .map(({ st, i }) => {
+              const state = !started ? "later" : doneAll || i < stepIndex ? "done" : i === stepIndex ? "now" : "later";
+              return (
+                <li key={i}>
+                  <button
+                    type="button"
+                    onClick={() => jumpTo(i)}
+                    className={`flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-[14px] ${
+                      state === "now" ? "bg-(--accent-soft) font-semibold text-(--accent)" : state === "done" ? "text-(--faint) line-through" : "text-(--muted)"
+                    }`}
+                  >
+                    <span className="min-w-0 flex-1 truncate">{localize(st.label)}</span>
+                    <span className="num shrink-0 text-[13px]">{fmtShort(st.seconds)}</span>
+                  </button>
+                </li>
+              );
+            })}
+        </ol>
+      )}
+
       <div className="flex items-center gap-3">
         {steps.length > 1 && !doneAll && (
           <>
@@ -526,6 +555,12 @@ export function CardioTimer({
 }
 
 const OWN_PACE_KEY = "liftkit.timer.ownpace";
+
+function fmtShort(seconds: number) {
+  if (seconds % 60 === 0) return `${seconds / 60} min`;
+  if (seconds > 60) return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  return `${seconds} s`;
+}
 
 function readOwnPace(): boolean {
   try {
@@ -628,6 +663,27 @@ function OwnPace({
           />
         ))}
       </div>
+
+      <ol className="space-y-0.5">
+        {list.map((x, i) => (
+          <li key={x.index}>
+            <button
+              type="button"
+              onClick={() => {
+                setPos(i);
+                setDone(false);
+                save(i);
+              }}
+              className={`flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-[14px] ${
+                !done && i === pos ? "bg-(--accent-soft) font-semibold text-(--accent)" : done || i < pos ? "text-(--faint) line-through" : "text-(--muted)"
+              }`}
+            >
+              <span className="min-w-0 flex-1 truncate">{localize(x.st.label)}</span>
+              <span className="num shrink-0 text-[13px]">{secs(x.st.seconds)}</span>
+            </button>
+          </li>
+        ))}
+      </ol>
 
       {done ? (
         <div className="flex items-center gap-1.5">

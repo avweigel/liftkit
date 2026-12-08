@@ -9,7 +9,6 @@ import {
 } from "@/lib/program/cooldowns";
 import { CardioTimer } from "./cardio-timer";
 import { SwapPicker } from "./warmup-card";
-import { StepList } from "@/components/step-list";
 import { timerSeconds, withTransitions } from "@/lib/program/warmups";
 
 type Saved = { pick?: string; state?: "done" | "skipped" };
@@ -119,7 +118,11 @@ export default function CooldownCard({
               {item.detail && <p className="mt-0.5 text-[13px] text-(--muted)">{item.detail}</p>}
               {!item.steps.every((st) => st.level != null) && (
                 <div className="mt-2">
-                  <StepList steps={item.steps} bring={item.bring} />
+                  {item.bring && (
+                    <p className="text-[13px] text-(--muted)">
+                      <span className="font-semibold text-(--foreground)">Bring:</span> {item.bring}
+                    </p>
+                  )}
                 </div>
               )}
             </div>
@@ -150,6 +153,7 @@ export default function CooldownCard({
               persistKey={`liftkit.cooldown.timer.${item.id}.${new Date().toISOString().slice(0, 10)}`}
               totalSeconds={total}
               steps={withTransitions(item.steps)}
+              listSteps
               onComplete={() => mark("done")}
             />
           )}
