@@ -61,6 +61,7 @@ const SessionIdContext = createContext<string>("");
 import { howTo } from "@/lib/program/how-to";
 import { clusterProgress, describeTargets, isCluster, nextClusterTargets, STEP_KG, targetsOf, TOP_REPS } from "@/lib/program/clusters";
 import { parseRange, verdict as rangeVerdict } from "@/lib/program/progression";
+import { isOptionalRow } from "@/lib/set-code";
 import { saveSetup } from "@/lib/actions/setups";
 
 
@@ -246,9 +247,39 @@ export function SessionLogger({
     return out;
   }, [exercises, initialSets]);
 
+  // the "if you have time" rows stay out of the session until you add
+  // them. the choice sticks to this session, and reopening a session
+  // where you already logged one of them keeps them in.
+  const optionalIds = useMemo(
+    () => new Set(exercises.filter((e) => isOptionalRow(e.notes)).map((e) => e.exercise_id)),
+    [exercises],
+  );
+  const extraKey = `liftkit.extra.${sessionId}`;
+  const [withExtra, setWithExtra] = useState(false);
+  useEffect(() => {
+    try {
+      const logged = initialSets.some((st) => optionalIds.has(st.exercise_id));
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      if (logged || window.localStorage.getItem(extraKey) === "1") setWithExtra(true);
+    } catch {}
+  }, [extraKey, initialSets, optionalIds]);
+  const toggleExtra = (on: boolean) => {
+    setWithExtra(on);
+    try {
+      if (on) window.localStorage.setItem(extraKey, "1");
+      else window.localStorage.removeItem(extraKey);
+    } catch {}
+  };
+  const shownExercises = useMemo(
+    () => (withExtra || finished ? exercises : exercises.filter((e) => !optionalIds.has(e.exercise_id))),
+    [exercises, optionalIds, withExtra, finished],
+  );
+  const optionalRows = useMemo(() => exercises.filter((e) => optionalIds.has(e.exercise_id)), [exercises, optionalIds]);
+  const extraMinutes = Math.round(optionalRows.reduce((n, e) => n + e.prescribed_sets, 0) * 1.6);
+
   const totalSets = useMemo(() => {
     const maxByExerciseId = new Map<string, number>();
-    for (const ex of exercises) {
+    for (const ex of shownExercises) {
       const cur = maxByExerciseId.get(ex.exercise_id) ?? 0;
       maxByExerciseId.set(
         ex.exercise_id,
@@ -258,7 +289,7 @@ export function SessionLogger({
     let total = 0;
     for (const v of maxByExerciseId.values()) total += v;
     return total;
-  }, [exercises, sided]);
+  }, [shownExercises, sided]);
   const workingSetsLogged = useMemo(
     () => sets.filter((s) => !s.is_warmup).length,
     [sets],
@@ -267,7 +298,7 @@ export function SessionLogger({
   const groups = useMemo(
     () =>
       groupIntoSupersets(
-        exercises.map((e) => ({
+        shownExercises.map((e) => ({
           id: e.id,
           order_index: e.order_index,
           // for session extras, synthesize a set-code prefix so the
@@ -279,7 +310,7 @@ export function SessionLogger({
           _ex: e,
         })),
       ),
-    [exercises],
+    [shownExercises],
   );
 
   // where you are: the set after the one you logged last. inside a superset
@@ -533,6 +564,10 @@ export function SessionLogger({
             />
           );
         })}
+
+        {!finished && optionalRows.length > 0 && (
+          <ExtraCard rows={optionalRows} minutes={extraMinutes} on={withExtra} onToggle={toggleExtra} />
+        )}
 
         {!finished && (
           <button
@@ -2879,4 +2914,36 @@ function RangeLine({ exercise, showWithUnit }: { exercise: Exercise; showWithUni
   } else if (v.kind === "stay") text = `Stay at ${lastW > 0 ? showWithUnit(lastW) : "the same weight"}. ${v.short === 1 ? "One set" : `${v.short} sets`} short of ${range.hi} last time.`;
   else text = `Same weight, all ${exercise.prescribed_sets} sets this time. Every set at ${range.hi} earns the step up.`;
   return <p className={`text-[13px] font-semibold ${tone}`}>{text}</p>;
+}
+
+// the block that only happens on a morning with time to spare. off by
+// default, so a normal day never sees it in the set count. tap it on and
+// its rows join the list above; finishing without it is not a skip.
+function ExtraCard({ rows, minutes, on, onToggle }: { rows: Exercise[]; minutes: number; on: boolean; onToggle: (on: boolean) => void }) {
+  return (
+    <section className={`card space-y-3 p-4 ${on ? "" : "opacity-80"}`}>
+      <div className="flex items-baseline justify-between gap-3">
+        <h3 className="display text-[18px]">If you have time</h3>
+        <span className="num text-[14px] text-(--muted)">+{minutes} min</span>
+      </div>
+      {!on && (
+        <ul className="space-y-1">
+          {rows.map((e) => (
+            <li key={e.id} className="flex items-baseline justify-between gap-3 text-[15px]">
+              <span className="truncate">{e.name}</span>
+              <span className="num shrink-0 text-[14px] text-(--muted)">
+                {e.prescribed_sets} × {e.prescribed_reps}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="text-[13px] text-(--muted)">
+        {on ? "Added above. Finishing without them still counts." : "Not part of the plan today. Add them when the morning has room."}
+      </p>
+      <button type="button" onClick={() => onToggle(!on)} className={`btn btn-block ${on ? "btn-secondary" : "btn-primary"}`}>
+        {on ? "Take them off" : `Add ${rows.length === 1 ? "it" : "them"} to today`}
+      </button>
+    </section>
+  );
 }

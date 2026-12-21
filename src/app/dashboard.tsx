@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { formatDayLabel } from "@/lib/display/format-day";
-import { parseSetCode } from "@/lib/set-code";
+import { isOptionalRow, parseSetCode } from "@/lib/set-code";
 import { formatRxReps } from "@/lib/display/reps";
 import { preferredCooldown } from "@/lib/program/cooldowns";
 import { StartDayButton, StartOtherDayButton } from "./dashboard-start-button";
@@ -345,8 +345,13 @@ export async function Dashboard({ userId }: Props) {
         : cardioSession
           ? `${SESSION_TITLES[running.pick]}, ${cardioSession.minutes} min`
           : "Rest";
-  const workoutSets = todayDay ? todayDay.plan_day_exercises.reduce((n, e) => n + e.prescribed_sets, 0) : 0;
+  // the "if you have time" rows stay out of the estimate: the default
+  // morning is the short one
+  const workoutSets = todayDay ? todayDay.plan_day_exercises.filter((e) => !isOptionalRow(e.notes)).reduce((n, e) => n + e.prescribed_sets, 0) : 0;
+  const extraSets = todayDay ? todayDay.plan_day_exercises.filter((e) => isOptionalRow(e.notes)).reduce((n, e) => n + e.prescribed_sets, 0) : 0;
   const workoutMinutes = todayDay ? Math.round(workoutSets * 1.6 + 5) : 0;
+  const extraMinutes = Math.round(extraSets * 1.6);
+  const mainCount = todayDay ? todayDay.plan_day_exercises.filter((e) => !isOptionalRow(e.notes)).length : 0;
   const cooldownMinutes = Number(cooldownPick?.dose?.match(/(\d+)/)?.[1] ?? 10);
   const warmupMinutes = Math.round((warmupPick.seconds ?? 480) / 60);
   const coreMinutes = /after the run/i.test(core?.suggested.name ?? "") ? 10 : 15;
@@ -371,7 +376,7 @@ export async function Dashboard({ userId }: Props) {
         : {
         key,
         title: todayDay || ownWorkout ? "Workout" : "Rest",
-        line: ownWorkout ? "Your own workout" : todayDay ? `${formatDayLabel(todayDay.day_number, todayDay.name).name}, ${todayDay.plan_day_exercises.length} exercises` : "Nothing planned",
+        line: ownWorkout ? "Your own workout" : todayDay ? `${formatDayLabel(todayDay.day_number, todayDay.name).name}, ${mainCount} exercises${extraMinutes > 0 ? `, +${extraMinutes} min if you have time` : ""}` : "Nothing planned",
         state: stateOf("workout"),
         href: sessionHref,
         minutes: workoutMinutes,
@@ -944,7 +949,27 @@ function previewItems(day: PlanDay) {
 // the day's exercises grouped as they'll be done, with the plan's notes,
 // so you can see what's coming without starting anything
 export function DayExerciseList({ day }: { day: PlanDay }) {
-  const ordered = previewItems(day);
+  const all = previewItems(day);
+  const main = all.filter((e) => !isOptionalRow(e.notes));
+  const extra = all.filter((e) => isOptionalRow(e.notes));
+  const extraMinutes = Math.round(extra.reduce((n, e) => n + e.prescribed_sets, 0) * 1.6);
+  return (
+    <div className="space-y-4">
+      <ExerciseGroups items={main} />
+      {extra.length > 0 && (
+        <div className="space-y-2 border-t border-(--border) pt-3">
+          <div className="flex items-baseline justify-between">
+            <h4 className="display text-[17px]">If you have time</h4>
+            <span className="num text-[14px] text-(--muted)">+{extraMinutes} min</span>
+          </div>
+          <ExerciseGroups items={extra} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ExerciseGroups({ items: ordered }: { items: ReturnType<typeof previewItems> }) {
   // consecutive exercises with the same letter are one superset
   const groups: Array<{ letter: string | null; items: typeof ordered }> = [];
   for (const e of ordered) {

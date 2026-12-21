@@ -12,21 +12,34 @@ const LEADING_BRACKET = /^\[([^\]]+)\]\s*/;
 // it comes off the shown note and is handed back on its own.
 const STEPS_RE = /\bsteps:\s*/i;
 
-function splitSteps(text: string): { cleanNotes: string; stepsText: string | null } {
+// "Extra." right after the set code marks a row that only happens on a
+// morning with time to spare. the session hides it until you add it, and
+// the day's time estimate leaves it out.
+const EXTRA_RE = /^extra\b\.?\s*/i;
+
+function splitSteps(raw: string): { cleanNotes: string; stepsText: string | null; optional: boolean } {
+  const optional = EXTRA_RE.test(raw.trim());
+  const text = raw.trim().replace(EXTRA_RE, "");
   const m = text.match(STEPS_RE);
-  if (!m || m.index == null) return { cleanNotes: text.trim(), stepsText: null };
+  if (!m || m.index == null) return { cleanNotes: text.trim(), stepsText: null, optional };
   return {
     cleanNotes: text.slice(0, m.index).trim().replace(/[.,;]\s*$/, ""),
     stepsText: text.slice(m.index + m[0].length).trim(),
+    optional,
   };
+}
+
+export function isOptionalRow(notes: string | null): boolean {
+  return parseSetCode(notes).optional;
 }
 
 export function parseSetCode(notes: string | null): {
   code: SetCode | null;
   cleanNotes: string;
   stepsText: string | null;
+  optional: boolean;
 } {
-  if (!notes) return { code: null, cleanNotes: "", stepsText: null };
+  if (!notes) return { code: null, cleanNotes: "", stepsText: null, optional: false };
   const structured = notes.match(CODE_RE);
   if (structured) {
     return {
