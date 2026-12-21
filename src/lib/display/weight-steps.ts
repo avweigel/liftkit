@@ -13,12 +13,8 @@ const DB_SIZES: number[] = (() => {
 
 const PAIR_TOTALS = DB_SIZES.map((w) => w * 2);
 
-// kg racks: 1 kg steps up to 10, then 12.5 and every 2.5 after that
-const DB_SIZES_KG: number[] = (() => {
-  const sizes = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
-  for (let w = 12.5; w <= 70; w += 2.5) sizes.push(w);
-  return sizes;
-})();
+// her rack: 1 kg steps to 10, then 2 kg steps to 32, then 36, 38, 40
+export const DB_SIZES_KG: number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 36, 38, 40];
 
 const PAIR_TOTALS_KG = DB_SIZES_KG.map((w) => w * 2);
 
@@ -49,7 +45,8 @@ function ladder(kind: WeightKind, unit: Unit): number[] | null {
 // a barbell load changes by both sides at once and the smallest plate is
 // 2.5, so the bar moves in steps of 5. machines and everything else also
 // use 5 as a sensible default.
-// in kg the smallest common plate is 1.25, so the bar moves by 2.5.
+// in kg the smallest plate is 1.25, so the bar moves by 2.5. the cable
+// stacks also go in 2.5s.
 const linearStep = (unit: Unit) => (unit === "kg" ? 2.5 : 5);
 
 export function snapWeight(kind: WeightKind, raw: number, unit: Unit = "lb"): number {

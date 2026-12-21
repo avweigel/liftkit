@@ -60,6 +60,7 @@ const SwapContext = createContext<{
 const SessionIdContext = createContext<string>("");
 import { howTo } from "@/lib/program/how-to";
 import { clusterProgress, describeTargets, isCluster, nextClusterTargets, STEP_KG, targetsOf, TOP_REPS } from "@/lib/program/clusters";
+import { parseRange, verdict as rangeVerdict } from "@/lib/program/progression";
 import { saveSetup } from "@/lib/actions/setups";
 
 
@@ -1229,6 +1230,7 @@ function ExerciseHeader({
       </div>
       {/palm rule/i.test(cleanNotes) && <PainScore context="handstand" label="Handstand pain this morning" />}
       {isCluster(exercise.notes) && <ClusterLine exercise={exercise} sets={sets} />}
+      {!isCluster(exercise.notes) && <RangeLine exercise={exercise} showWithUnit={showWithUnit} />}
       {exercise.last_session && (
         <p className="text-[13px] text-(--muted)">
           {exercise.last_swap ? `Last time you did ${exercise.name}` : "Last time"}, {relativeDays(exercise.last_session.logged_at)}:{" "}
@@ -2856,4 +2858,25 @@ function ClusterLine({ exercise, sets }: { exercise: Exercise; sets: SessionSet[
       )}
     </div>
   );
+}
+
+// double progression, said plainly: the range, and what last time earned.
+// all sets at the top: go up one real step and aim for the bottom. any
+// set short: same weight, chase the top. no last time: find the weight
+// that lands you at the bottom of the range.
+function RangeLine({ exercise, showWithUnit }: { exercise: Exercise; showWithUnit: (w: number) => string }) {
+  const range = parseRange(exercise.prescribed_reps);
+  if (!range || isBodyweight(exercise.name, exercise.equipment)) return null;
+  const last = exercise.last_session?.sets ?? [];
+  const v = rangeVerdict(exercise.name, exercise.equipment, range, exercise.prescribed_sets, last);
+  const lastW = Math.max(0, ...last.map((s) => s.weight ?? 0));
+  let text: string;
+  let tone = "text-(--muted)";
+  if (!v) text = `Find the weight that gives you ${range.lo} clean. When every set reaches ${range.hi}, the weight goes up.`;
+  else if (v.kind === "up") {
+    text = `Every set hit ${range.hi} last time. Go up: ${v.weight != null ? showWithUnit(v.weight) : v.how}${v.weight != null ? ` (${v.how})` : ""}, aim for ${v.aim}.`;
+    tone = "text-(--ok)";
+  } else if (v.kind === "stay") text = `Stay at ${lastW > 0 ? showWithUnit(lastW) : "the same weight"}. ${v.short === 1 ? "One set" : `${v.short} sets`} short of ${range.hi} last time.`;
+  else text = `Same weight, all ${exercise.prescribed_sets} sets this time. Every set at ${range.hi} earns the step up.`;
+  return <p className={`text-[13px] font-semibold ${tone}`}>{text}</p>;
 }
