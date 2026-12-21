@@ -277,9 +277,9 @@ export function SessionLogger({
   const optionalRows = useMemo(() => exercises.filter((e) => optionalIds.has(e.exercise_id)), [exercises, optionalIds]);
   const extraMinutes = Math.round(optionalRows.reduce((n, e) => n + e.prescribed_sets, 0) * 1.6);
 
-  const totalSets = useMemo(() => {
+  const countSets = (list: Exercise[]) => {
     const maxByExerciseId = new Map<string, number>();
-    for (const ex of shownExercises) {
+    for (const ex of list) {
       const cur = maxByExerciseId.get(ex.exercise_id) ?? 0;
       maxByExerciseId.set(
         ex.exercise_id,
@@ -289,10 +289,26 @@ export function SessionLogger({
     let total = 0;
     for (const v of maxByExerciseId.values()) total += v;
     return total;
-  }, [shownExercises, sided]);
+  };
+  // the count and the bar are the plan proper. the extra keeps its own
+  // small count so a normal morning reads "done" without it
+  const totalSets = useMemo(
+    () => countSets(exercises.filter((e) => !optionalIds.has(e.exercise_id))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [exercises, optionalIds, sided],
+  );
+  const extraTotal = useMemo(
+    () => (withExtra ? countSets(optionalRows) : 0),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [optionalRows, sided, withExtra],
+  );
   const workingSetsLogged = useMemo(
-    () => sets.filter((s) => !s.is_warmup).length,
-    [sets],
+    () => sets.filter((s) => !s.is_warmup && !optionalIds.has(s.exercise_id)).length,
+    [sets, optionalIds],
+  );
+  const extraLogged = useMemo(
+    () => sets.filter((s) => !s.is_warmup && optionalIds.has(s.exercise_id)).length,
+    [sets, optionalIds],
   );
 
   const groups = useMemo(
@@ -492,32 +508,7 @@ export function SessionLogger({
     }
   };
 
-  return (
-    <BaseUnitContext.Provider value={baseUnit}>
-    <SessionIdContext.Provider value={sessionId}>
-    <SwapContext.Provider value={finished ? null : swapApi}>
-    <SidedContext.Provider value={sided}>
-    <CurrentSetContext.Provider value={finished ? null : currentKey}>
-    <div className="space-y-5">
-      <ProgressHeader done={workingSetsLogged} total={totalSets} />
-      <BottomBar
-        done={workingSetsLogged}
-        total={totalSets}
-        restOn={restOn}
-        onToggleRest={() => setRestOn((v) => !v)}
-        // a day with no rest anywhere (mobility) has nothing to toggle
-        canRest={!finished && exercises.some((e) => (e.rest_seconds ?? 0) > 0)}
-      />
-
-      {exercises.length === 0 && (
-        <p className="card p-6 text-center text-[15px] text-(--muted)">
-          Nothing planned for this day yet. Add an exercise to start logging.
-        </p>
-      )}
-
-
-      <div className="space-y-4">
-        {groups.map((g) => {
+  const renderGroup = (g: (typeof groups)[number]) => {
           const isSuperset = g.items.length > 1 && !!g.letter;
           if (!isSuperset) {
             const item = g.items[0];
@@ -563,10 +554,46 @@ export function SessionLogger({
               finished={finished}
             />
           );
-        })}
+  };
+
+  return (
+    <BaseUnitContext.Provider value={baseUnit}>
+    <SessionIdContext.Provider value={sessionId}>
+    <SwapContext.Provider value={finished ? null : swapApi}>
+    <SidedContext.Provider value={sided}>
+    <CurrentSetContext.Provider value={finished ? null : currentKey}>
+    <div className="space-y-5">
+      <ProgressHeader done={workingSetsLogged} total={totalSets} />
+      <BottomBar
+        done={workingSetsLogged}
+        total={totalSets}
+        extra={extraTotal > 0 ? { done: extraLogged, total: extraTotal } : null}
+        restOn={restOn}
+        onToggleRest={() => setRestOn((v) => !v)}
+        // a day with no rest anywhere (mobility) has nothing to toggle
+        canRest={!finished && exercises.some((e) => (e.rest_seconds ?? 0) > 0)}
+      />
+
+      {exercises.length === 0 && (
+        <p className="card p-6 text-center text-[15px] text-(--muted)">
+          Nothing planned for this day yet. Add an exercise to start logging.
+        </p>
+      )}
+
+
+      <div className="space-y-4">
+        {groups.filter((g) => !g.items.every((it) => optionalIds.has(it._ex.exercise_id))).map(renderGroup)}
 
         {!finished && optionalRows.length > 0 && (
           <ExtraCard rows={optionalRows} minutes={extraMinutes} on={withExtra} onToggle={toggleExtra} />
+        )}
+        {(withExtra || finished) && groups.some((g) => g.items.every((it) => optionalIds.has(it._ex.exercise_id))) && (
+          <div className="space-y-4 rounded-[18px] border border-dashed border-(--border) p-3">
+            <p className="px-1 text-[13px] text-(--muted)">
+              Extra, only because there was time. Not part of the short day.
+            </p>
+            {groups.filter((g) => g.items.every((it) => optionalIds.has(it._ex.exercise_id))).map(renderGroup)}
+          </div>
         )}
 
         {!finished && (
@@ -788,12 +815,14 @@ function ProgressHeader({ done, total }: { done: number; total: number }) {
 function BottomBar({
   done,
   total,
+  extra,
   restOn,
   onToggleRest,
   canRest,
 }: {
   done: number;
   total: number;
+  extra: { done: number; total: number } | null;
   restOn: boolean;
   onToggleRest: () => void;
   canRest: boolean;
@@ -809,6 +838,11 @@ function BottomBar({
           <span className="text-[14px] text-(--muted)">
             of <span className="num text-[16px]">{total}</span> sets
           </span>
+          {extra && (
+            <span className="ml-1 text-[13px] text-(--faint)">
+              +<span className="num">{extra.done}</span>/<span className="num">{extra.total}</span> extra
+            </span>
+          )}
         </div>
         {canRest && (
           <button
@@ -2921,9 +2955,9 @@ function RangeLine({ exercise, showWithUnit }: { exercise: Exercise; showWithUni
 // its rows join the list above; finishing without it is not a skip.
 function ExtraCard({ rows, minutes, on, onToggle }: { rows: Exercise[]; minutes: number; on: boolean; onToggle: (on: boolean) => void }) {
   return (
-    <section className={`card space-y-3 p-4 ${on ? "" : "opacity-80"}`}>
+    <section className={`space-y-3 rounded-[18px] border border-dashed border-(--border) p-4 ${on ? "" : "opacity-80"}`}>
       <div className="flex items-baseline justify-between gap-3">
-        <h3 className="display text-[18px]">If you have time</h3>
+        <h3 className="display text-[18px]">Extra, if you have time</h3>
         <span className="num text-[14px] text-(--muted)">+{minutes} min</span>
       </div>
       {!on && (
@@ -2939,7 +2973,7 @@ function ExtraCard({ rows, minutes, on, onToggle }: { rows: Exercise[]; minutes:
         </ul>
       )}
       <p className="text-[13px] text-(--muted)">
-        {on ? "Added above. Finishing without them still counts." : "Not part of the plan today. Add them when the morning has room."}
+        {on ? "Added below. The short day is done without them." : "Not part of the short day. Add when the morning has room."}
       </p>
       <button type="button" onClick={() => onToggle(!on)} className={`btn btn-block ${on ? "btn-secondary" : "btn-primary"}`}>
         {on ? "Take them off" : `Add ${rows.length === 1 ? "it" : "them"} to today`}
