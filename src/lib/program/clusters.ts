@@ -1,21 +1,15 @@
 // cluster progression for the bodyweight skill lifts (chin-ups now, dips
-// and the like later). the prescription is a list of reps per set, like
-// "3, 3, 2, 2, 2, 2". the ladder: 6 x 2, then 5 x 4, 4 x 5, 3 x 6, then
-// add weight and start again at 6 x 2. inside a shape, sets convert from
-// the front to one rep more; when every set has converted, the shape
-// changes. you earn the next step by hitting every set clean, and you log
-// only clean reps, so a logged rep is a clean one.
+// and the like later). one dial: five sets, always. the prescription is
+// reps per set, like "3, 3, 2, 2, 2", and the reps climb from 2 to 6 by
+// converting sets from the front, two at a time, every session where
+// every set was hit clean. 5 x 6 clean means 10 in a row is there, so
+// then weight goes on and the reps start again at 2. you log only clean
+// reps, so a logged rep is a clean one.
 
-export type ClusterShape = { sets: number; reps: number };
-
-export const LADDER: ClusterShape[] = [
-  { sets: 6, reps: 2 },
-  { sets: 5, reps: 4 },
-  { sets: 4, reps: 5 },
-  { sets: 3, reps: 6 },
-];
-
-// how much to add once 3 x 6 is all 7s
+export const CLUSTER_SETS = 5;
+export const START_REPS = 2;
+export const TOP_REPS = 6;
+// how much to add once 5 x 6 is clean
 export const STEP_KG = 2.5;
 // how many sets convert per earned step
 const CONVERT_PER_SESSION = 2;
@@ -34,51 +28,46 @@ export function targetsOf(prescribedSets: number, prescribedReps: string): numbe
   return parts;
 }
 
-function shapeIndex(targets: number[]): number {
-  const base = Math.min(...targets);
-  const i = LADDER.findIndex((s) => s.sets === targets.length && (s.reps === base || s.reps + 1 === base));
-  return i < 0 ? 0 : i;
-}
-
 export type ClusterOutcome =
   | { kind: "hold"; targets: number[]; reason: string }
   | { kind: "advance"; targets: number[]; reason: string }
-  | { kind: "reshape"; targets: number[]; reason: string }
   | { kind: "load"; targets: number[]; addKg: number; reason: string };
 
 // what the next session should ask for, given this one's logged reps
-// per set (working sets only, in order)
-export function nextClusterTargets(targets: number[], logged: number[]): ClusterOutcome {
+// per set (working sets only, in order). an old six-set prescription is
+// folded to five: the first five sets carry over.
+export function nextClusterTargets(targetsIn: number[], logged: number[]): ClusterOutcome {
+  const targets = targetsIn.slice(0, CLUSTER_SETS);
+  while (targets.length < CLUSTER_SETS) targets.push(Math.min(...targets, START_REPS));
   const hit = targets.map((t, i) => (logged[i] ?? 0) >= t);
   const missed = hit.filter((h) => !h).length;
   if (logged.length < targets.length || missed > 0) {
     return { kind: "hold", targets, reason: missed > 0 ? `${missed} set${missed === 1 ? "" : "s"} short. Same again next time.` : "Not every set logged. Same again next time." };
   }
-  const idx = shapeIndex(targets);
-  const shape = LADDER[idx];
-  const up = shape.reps + 1;
+  const base = Math.min(...targets);
+  const up = base + 1;
   const remaining = targets.map((t, i) => (t < up ? i : -1)).filter((i) => i >= 0);
-  if (remaining.length > 0) {
-    const next = [...targets];
-    for (const i of remaining.slice(0, CONVERT_PER_SESSION)) next[i] = up;
-    return { kind: "advance", targets: next, reason: `All clean. Next time: ${next.join(", ")}.` };
+  if (base >= TOP_REPS && remaining.length === 0) {
+    return {
+      kind: "load",
+      targets: Array.from({ length: CLUSTER_SETS }, () => START_REPS),
+      addKg: STEP_KG,
+      reason: `5 x ${TOP_REPS} clean. Add ${STEP_KG} kg and start again at 5 x ${START_REPS}.`,
+    };
   }
-  if (idx < LADDER.length - 1) {
-    const s = LADDER[idx + 1];
-    const next = Array.from({ length: s.sets }, () => s.reps);
-    return { kind: "reshape", targets: next, reason: `Every set at ${up}. New shape: ${s.sets} x ${s.reps}.` };
-  }
-  const s = LADDER[0];
-  return {
-    kind: "load",
-    targets: Array.from({ length: s.sets }, () => s.reps),
-    addKg: STEP_KG,
-    reason: `3 x ${up} done. Add ${STEP_KG} kg and start again at 6 x 2.`,
-  };
+  const next = [...targets];
+  for (const i of remaining.slice(0, CONVERT_PER_SESSION)) next[i] = up;
+  return { kind: "advance", targets: next, reason: `All clean. Next time: ${next.join(", ")}.` };
 }
 
 export function describeTargets(targets: number[]): string {
   const base = Math.min(...targets);
   const same = targets.every((t) => t === base);
   return same ? `${targets.length} x ${base}` : targets.join(", ");
+}
+
+// where this prescription sits on the climb from 5 x 2 to 5 x 6: total
+// reps now, out of the 30 that earn the weight
+export function clusterProgress(targets: number[]): { reps: number; of: number } {
+  return { reps: targets.reduce((n, t) => n + t, 0), of: CLUSTER_SETS * TOP_REPS };
 }

@@ -59,7 +59,7 @@ const SwapContext = createContext<{
 } | null>(null);
 const SessionIdContext = createContext<string>("");
 import { howTo } from "@/lib/program/how-to";
-import { describeTargets, isCluster, LADDER, nextClusterTargets, targetsOf } from "@/lib/program/clusters";
+import { clusterProgress, describeTargets, isCluster, nextClusterTargets, STEP_KG, targetsOf, TOP_REPS } from "@/lib/program/clusters";
 import { saveSetup } from "@/lib/actions/setups";
 
 
@@ -2822,25 +2822,37 @@ function sentence(text: string): string {
   return text.replace(/(^|[.!?]\s+)([a-z])/g, (_, p, c: string) => p + c.toUpperCase());
 }
 
-// the cluster lifts show where they are on the ladder and what finishing
-// this session clean would earn. the next prescription is written to the
-// plan when the workout is finished, so it's already there next time.
+// the cluster lifts show the goal and where this session sits on the
+// climb: five sets, reps rising from 2 to 6, then weight. the next
+// prescription is written to the plan when the workout is finished.
 function ClusterLine({ exercise, sets }: { exercise: Exercise; sets: SessionSet[] }) {
   const targets = targetsOf(exercise.prescribed_sets, exercise.prescribed_reps);
   const logged = sets.filter((x) => !x.is_warmup).sort((a, b) => a.set_number - b.set_number).map((x) => x.reps);
   const preview = nextClusterTargets(targets, logged);
-  const rung = LADDER.findIndex((r) => r.sets === targets.length);
-  const next = rung >= 0 && rung < LADDER.length - 1 ? LADDER[rung + 1] : null;
+  const { reps, of } = clusterProgress(targets);
+  const weight = exercise.prescribed_weight ? ` with ${exercise.prescribed_weight} kg` : "";
   return (
-    <div className="rounded-xl bg-(--surface-2) px-3 py-2 text-[13px]">
-      <p>
-        <span className="font-semibold">Today: {describeTargets(targets)}.</span>{" "}
-        <span className="text-(--muted)">
-          Log only clean reps. Every set hit and the first open sets go up a rep next time{next ? `, then ${next.sets} x ${next.reps}` : ", then add weight"}.
+    <div className="space-y-2 rounded-xl bg-(--surface-2) px-3 py-2.5 text-[13px]">
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="text-[15px] font-semibold">Today: {targets.join(", ")}{weight}</span>
+        <span className="num shrink-0 text-(--muted)">
+          {reps} of {of} reps
         </span>
+      </div>
+      <div className="flex h-1.5 gap-0.5" aria-hidden>
+        {targets.map((t, i) => (
+          <div key={i} className="flex flex-1 gap-px">
+            {Array.from({ length: TOP_REPS }, (_, r) => (
+              <span key={r} className={`flex-1 rounded-sm ${r < t ? "bg-(--accent)" : "bg-(--border)"}`} />
+            ))}
+          </div>
+        ))}
+      </div>
+      <p className="text-(--muted)">
+        Goal: five sets of {TOP_REPS} clean, then {STEP_KG} kg goes on and the reps start again at 2. Hit every set today and the next two sets go up a rep. Do the number on each set, no more. Log only clean reps.
       </p>
-      {logged.length >= targets.length && (
-        <p className={`mt-1 font-semibold ${preview.kind === "hold" ? "text-(--muted)" : "text-(--ok)"}`}>{preview.reason}</p>
+      {logged.length >= Math.min(targets.length, 5) && (
+        <p className={`font-semibold ${preview.kind === "hold" ? "text-(--muted)" : "text-(--ok)"}`}>{preview.reason}</p>
       )}
     </div>
   );
