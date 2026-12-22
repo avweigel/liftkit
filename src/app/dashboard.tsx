@@ -211,7 +211,8 @@ export async function Dashboard({ userId }: Props) {
     hardToday: hardOn(local.iso),
     plan: runPlan,
   });
-  const [longMinutes, runProfile] = await Promise.all([loadLongMinutes(userId), loadRunProfile(userId)]);
+  const [longMinutes, baseRunProfile] = await Promise.all([loadLongMinutes(userId), loadRunProfile(userId)]);
+  const runProfile = { ...baseRunProfile, legsToday: !!todayProfile?.heavyLegs };
 
   const core = corePlan ? await loadCore(supabase, userId, local.iso, local.weekday, mondayIso, corePlan, effToday.core, overrides) : null;
 
@@ -312,7 +313,8 @@ export async function Dashboard({ userId }: Props) {
   const railDays: RailDay[] = [1, 2, 3, 4, 5, 6, 7].map((d) => {
     const iso = addDays(mondayIso, d - 1);
     const eff = resolve(iso, d);
-    const ran = cardioWeek.some((r) => r.logged_on === iso && sessionOf(r) !== "walk");
+    // a walk only ticks the run off when the walk was the plan
+    const ran = cardioWeek.some((r) => r.logged_on === iso && (sessionOf(r) !== "walk" || eff.run === "walk"));
     return {
       iso,
       weekday: d,
@@ -660,8 +662,12 @@ export function MorningCard({
                 <StepMark state="later" />
                 <span className="min-w-0 flex-1">
                   <span className="block text-[16px] font-semibold leading-tight text-(--muted)">No run</span>
+                  <span className="block text-[14px] text-(--muted)">Hill walk intervals, 25 min</span>
                 </span>
               </div>
+              <Link href="/cardio?session=walk&machine=walk" className="btn btn-secondary btn-sm shrink-0">
+                Walk
+              </Link>
               <DaySwaps kind="cardio" options={swaps} />
             </li>
           )}

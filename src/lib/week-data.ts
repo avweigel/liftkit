@@ -83,7 +83,11 @@ export async function loadWeek(supabase: Supabase, userId: string, mondayIso: st
   const dayOf = (startedAt: string) => localToday(new Date(startedAt)).iso;
   const liftDoneOn = (iso: string) => (sessions ?? []).some((x) => x.finished_at && dayOf(x.started_at) === iso && planDays.some((d) => d.id === x.plan_day_id));
   const coreDoneOn = (iso: string) => (sessions ?? []).some((x) => x.finished_at && dayOf(x.started_at) === iso && coreDays.some((d) => d.id === x.plan_day_id));
-  const runOn = (iso: string) => (cardio ?? []).find((r) => r.logged_on === iso && sessionOf(r) !== "walk") ?? null;
+  // a walk only counts as the day's run when the walk was the plan
+  const runOn = (iso: string) => {
+    const walkPlanned = resolve(iso, new Date(`${iso}T12:00:00Z`).getUTCDay() || 7).run === "walk";
+    return (cardio ?? []).find((r) => r.logged_on === iso && (sessionOf(r) !== "walk" || walkPlanned)) ?? null;
+  };
 
   const railDays: RailDay[] = [1, 2, 3, 4, 5, 6, 7].map((d) => {
     const iso = addDays(mondayIso, d - 1);

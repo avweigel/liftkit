@@ -29,13 +29,14 @@ export default async function AllCardioPage() {
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const [{ measurement }, profile, longMinutes, ctx, done] = await Promise.all([
+  const [{ measurement }, baseProfile, longMinutes, ctx, done] = await Promise.all([
     getUnitPrefs(),
     loadRunProfile(user.id),
     loadLongMinutes(user.id),
     loadDayContext(user.id),
     loadWeekDone(user.id),
   ]);
+  const profile = { ...baseProfile, legsToday: !!ctx.today?.heavyLegs };
   const picked = pickForToday(done, ctx);
   const local = (t: string) => localizeDistance(t, measurement);
   const groups: Array<{ id: SessionId; blurb: string }> = [

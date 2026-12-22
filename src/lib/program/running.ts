@@ -31,7 +31,7 @@ export const isTreadmill = (m: Machine) => TREADMILL.includes(m);
 
 // intervalLevel is how many interval sessions were finished at the set
 // speed: each one moves the ladder below up a step
-export type RunProfile = { maxHr: number; easyPaceS: number; intervalLevel?: number };
+export type RunProfile = { maxHr: number; easyPaceS: number; intervalLevel?: number; legsToday?: boolean };
 export const DEFAULT_RUN_PROFILE: RunProfile = { maxHr: 190, easyPaceS: 466 };
 export const GOAL_EASY_PACE_S = 373;
 
@@ -711,20 +711,27 @@ export function buildSession(
     };
   }
 
-  // walk: the incline pattern you liked, effort only
-  const walk: Array<[string, number, number]> = [
-    ["3%", 3, 3], ["5%", 3, 5], ["7%", 3, 7], ["9%", 3, 9], ["11%", 4, 11], ["12%", 6, 12], ["10%", 4, 10], ["8%", 3, 8], ["5%", 3, 5], ["3%", 4, 3],
-  ];
+  // walk: hill intervals. something changes every couple of minutes, and
+  // the hills stay lower on a day the legs have already lifted
+  const climbs = profile.legsToday ? [4, 5, 6, 8, 6, 5] : [6, 8, 10, 12, 10, 8];
+  const walk: Step[] = [{ label: "2%", sub: `Warm-up. 4.5 km/h. ${hr("easy")}`, seconds: 180, level: 2 }];
+  climbs.forEach((inc, i) => {
+    walk.push({ label: `${inc}%`, sub: `Climb ${i + 1} of ${climbs.length}. 4.5 km/h, hands off the rails. ${hr("easy")}`, seconds: 120, level: Math.min(9, inc) });
+    const last = i === climbs.length - 1;
+    walk.push({ label: "1%", sub: last ? "Cool down. 4.5 km/h" : "Flat and brisk. 5 km/h", seconds: last ? 150 : 90, level: 2 });
+  });
   return {
     id,
     machine,
-    title: SESSION_TITLES.walk,
-    minutes: 36,
+    title: "Hill walk intervals",
+    minutes: Math.round(walk.reduce((n, st) => n + st.seconds, 0) / 60),
     goal: "Recovery, glutes",
-    plain: "A brisk walk that climbs slowly to 12% incline, holds, then comes back down.",
-    why: "Moving without adding fatigue. A hill walk still counts toward your 30 minutes.",
-    steps: walk.map(([l, m, lvl]) => ({ label: l, sub: `About 4.5 km/h. ${hr("easy")}`, seconds: m * 60, level: lvl })),
-    outside: ["30 to 40 min brisk walk, hills if you have them.", "No pace goal."],
+    plain: `3 min warm-up, then 6 climbs of 2 min at ${climbs.join(", ")}% with 1.5 min flat between, then 2.5 min to cool down.`,
+    why: profile.legsToday
+      ? "Movement without impact. The hills are lower today because your legs have already lifted."
+      : "Movement without impact, and something changes every couple of minutes.",
+    steps: walk,
+    outside: ["25 min brisk walk. Push up every hill, ease off on the flats.", "No pace goal."],
   };
 }
 
@@ -817,7 +824,7 @@ export function pickForToday(
   // run that fits. a metcon morning was the day's hard work either way.
   const first = options.find((o) => o.fit.ok && o.id !== "walk");
   const pick: SessionId =
-    ctx.today?.kind === "metcon" ? "walk" : first && (planned || missed.includes(first.id)) ? first.id : "walk";
+    planned === "walk" || ctx.today?.kind === "metcon" ? "walk" : first && (planned || missed.includes(first.id)) ? first.id : "walk";
   const chosen = options.find((o) => o.id === pick)!;
   return { pick, fit: chosen.fit, options };
 }

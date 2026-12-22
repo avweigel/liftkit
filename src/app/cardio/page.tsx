@@ -13,7 +13,7 @@ import {
   type Machine,
   type SessionId,
 } from "@/lib/program/running";
-import { loadLongMinutes, loadRunProfile } from "@/lib/running-data";
+import { loadDayContext, loadLongMinutes, loadRunProfile } from "@/lib/running-data";
 import { CardioRun, OutsideLog } from "./cardio-screens";
 import { SessionShape } from "@/components/session-shape";
 
@@ -35,11 +35,13 @@ export default async function CardioPage({ searchParams }: Props) {
   const allowed = MACHINES_FOR[id];
   const machine: Machine = allowed.includes(params.machine as Machine) ? (params.machine as Machine) : allowed[0];
 
-  const [{ measurement }, profile, longMinutes] = await Promise.all([
+  const [{ measurement }, baseProfile, longMinutes, ctx] = await Promise.all([
     getUnitPrefs(),
     loadRunProfile(user.id),
     loadLongMinutes(user.id),
+    loadDayContext(user.id),
   ]);
+  const profile = { ...baseProfile, legsToday: !!ctx.today?.heavyLegs };
   const session = buildSession(id, machine, profile, { longMinutes, measurement });
   const others = allowed
     .filter((m) => m !== machine)
