@@ -15,6 +15,7 @@ import {
 } from "@/lib/program/running";
 import { loadDayContext, loadLongMinutes, loadRunProfile } from "@/lib/running-data";
 import { CardioRun, OutsideLog } from "./cardio-screens";
+import { EasyStepUp } from "./easy-step-up";
 import { SessionShape } from "@/components/session-shape";
 
 type Props = {
@@ -84,6 +85,8 @@ export default async function CardioPage({ searchParams }: Props) {
         <div className="label text-(--accent)">Why</div>
         <p className="mt-0.5 text-[14px]">{session.why}</p>
       </section>
+
+      {(id === "easy" || id === "long") && measurement === "metric" && <EasyStepUp profile={profile} />}
 
       {id !== "walk" && (
         <dl className="grid grid-cols-3 gap-2">

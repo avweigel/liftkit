@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
-import { DEFAULT_RUN_PROFILE, intervalLevelFrom, nextLongMinutes, type DayContext, type RunProfile, type SessionId } from "@/lib/program/running";
+import { DEFAULT_RUN_PROFILE, nextLongMinutes, type DayContext, type RunProfile, type SessionId } from "@/lib/program/running";
 import { classifyDay, type DayProfile } from "@/lib/program/day-profile";
 import { addDays, localToday, nextWeekday, weekStart } from "@/lib/local-date";
 
@@ -22,9 +22,9 @@ export function sessionOf(log: Pick<CardioLog, "kind" | "session">): SessionId {
   return "easy";
 }
 
-// runs before this were built on the old fixed 3 min reps, so they say
-// nothing about where on the ladder she is
-const LADDER_START = "2026-12-22";
+// written on a log when the session was finished as set. each one is a
+// step up that session's ladder
+export const EARNED = "earned";
 
 export async function loadRunProfile(userId: string): Promise<RunProfile> {
   const supabase = await createClient();
@@ -36,21 +36,18 @@ export async function loadRunProfile(userId: string): Promise<RunProfile> {
       .maybeSingle<{ max_hr: number | null; easy_pace_s: number | null }>(),
     supabase
       .from("cardio_logs")
-      .select("km")
+      .select("session, machine")
       .eq("user_id", userId)
-      .eq("session", "intervals")
-      .eq("machine", "run")
-      .gte("logged_on", LADDER_START)
-      .order("logged_on", { ascending: true })
-      .order("created_at", { ascending: true })
-      .returns<Array<{ km: number | string | null }>>(),
+      .eq("notes", EARNED)
+      .returns<Array<{ session: SessionId | null; machine: string | null }>>(),
   ]);
-  const profile = {
+  const earned = (id: SessionId) => (logs ?? []).filter((l) => l.session === id).length;
+  return {
     maxHr: data?.max_hr ?? DEFAULT_RUN_PROFILE.maxHr,
     easyPaceS: data?.easy_pace_s ?? DEFAULT_RUN_PROFILE.easyPaceS,
+    intervalLevel: earned("intervals"),
+    walkLevel: earned("walk"),
   };
-  const runs = (logs ?? []).map((l) => ({ km: l.km == null ? null : Number(l.km) }));
-  return { ...profile, intervalLevel: intervalLevelFrom(runs, profile) };
 }
 
 export async function loadLongMinutes(userId: string): Promise<number> {

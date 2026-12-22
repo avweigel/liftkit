@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { localToday } from "@/lib/local-date";
-import { KIND_FOR } from "@/lib/program/running";
+import { finishedAsPlanned, KIND_FOR } from "@/lib/program/running";
+import { EARNED, loadRunProfile } from "@/lib/running-data";
 
 const logSchema = z.object({
   session: z.enum(["intervals", "long", "strides", "easy", "walk"]),
@@ -21,6 +22,8 @@ export async function logCardio(input: z.input<typeof logSchema>) {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) throw new Error("not signed in");
+  const profile = await loadRunProfile(user.id);
+  const earned = finishedAsPlanned(parsed.session, parsed.machine, parsed.minutes, parsed.km ?? null, profile);
   const { error } = await supabase.from("cardio_logs").insert({
     user_id: user.id,
     logged_on: localToday().iso,
@@ -29,6 +32,7 @@ export async function logCardio(input: z.input<typeof logSchema>) {
     machine: parsed.machine,
     minutes: parsed.minutes,
     km: parsed.km ?? null,
+    notes: earned ? EARNED : null,
     place: parsed.machine === "outside" ? "outside" : "gym",
   });
   if (error) throw new Error(error.message);
