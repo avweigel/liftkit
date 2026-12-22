@@ -16,14 +16,13 @@ import {
 import { classifyDay, type DayProfile } from "@/lib/program/day-profile";
 import {
   buildSession,
-  DEFAULT_RUN_PROFILE,
   MACHINES_FOR,
   pickForToday,
   SESSION_TITLES,
   SHORT_TITLES,
   type SessionId,
 } from "@/lib/program/running";
-import { loadLongMinutes, sessionOf, type CardioLog } from "@/lib/running-data";
+import { loadLongMinutes, loadRunProfile, sessionOf, type CardioLog } from "@/lib/running-data";
 import { EveningMobility, type MobilityStatus } from "./evening-mobility";
 import { suggestedFlow } from "@/lib/program/mobility";
 import { defaultWarmup } from "@/lib/program/warmups";
@@ -212,7 +211,7 @@ export async function Dashboard({ userId }: Props) {
     hardToday: hardOn(local.iso),
     plan: runPlan,
   });
-  const longMinutes = await loadLongMinutes(userId);
+  const [longMinutes, runProfile] = await Promise.all([loadLongMinutes(userId), loadRunProfile(userId)]);
 
   const core = corePlan ? await loadCore(supabase, userId, local.iso, local.weekday, mondayIso, corePlan, effToday.core, overrides) : null;
 
@@ -267,13 +266,13 @@ export async function Dashboard({ userId }: Props) {
   // the morning as a list, in your order, with where each piece goes
   const cardioFit = running.options.find((o) => o.id === running.pick)?.fit;
   const cardioSession = cardioFit
-    ? buildSession(running.pick, cardioFit.machine, DEFAULT_RUN_PROFILE, { longMinutes, measurement: "metric" })
+    ? buildSession(running.pick, cardioFit.machine, runProfile, { longMinutes, measurement: "metric" })
     : null;
   // the week's runs, one cell per day: what's planned, what got done,
   // and what slipped. minutes come from the session as it would be built
   // today, so the long run shows its current length
   const plannedMinutes = (id: SessionId) =>
-    buildSession(id, MACHINES_FOR[id][0], DEFAULT_RUN_PROFILE, { longMinutes, measurement: "metric" }).minutes;
+    buildSession(id, MACHINES_FOR[id][0], runProfile, { longMinutes, measurement: "metric" }).minutes;
   const doneIds = cardioWeek.map(sessionOf);
   const weekCardio: WeekCardioDay[] = [1, 2, 3, 4, 5, 6, 7].map((d) => {
     const iso = addDays(mondayIso, d - 1);
@@ -532,6 +531,7 @@ export async function Dashboard({ userId }: Props) {
           doneThisWeek={cardioWeek.map(sessionOf)}
           logged={cardioTonight}
           longMinutes={longMinutes}
+          profile={runProfile}
           skipped={routine("cardio") === "skipped"}
         />
       )}

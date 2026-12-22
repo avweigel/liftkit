@@ -6,7 +6,6 @@ import { deleteCardio } from "@/lib/actions/cardio";
 import { markRoutine, unmarkRoutine } from "@/lib/actions/routines";
 import { SessionShape } from "@/components/session-shape";
 import {
-  DEFAULT_RUN_PROFILE,
   buildSession,
   MACHINES_FOR,
   MACHINE_NAMES,
@@ -14,6 +13,7 @@ import {
   SHORT_TITLES,
   WEEKLY,
   type Fit,
+  type RunProfile,
   type SessionId,
 } from "@/lib/program/running";
 
@@ -31,6 +31,7 @@ export function TonightCardio({
   doneThisWeek,
   logged,
   longMinutes,
+  profile,
   skipped = false,
 }: {
   pick: SessionId;
@@ -38,6 +39,7 @@ export function TonightCardio({
   doneThisWeek: SessionId[];
   logged: LoggedCardio[];
   longMinutes: number;
+  profile: RunProfile;
   // "not today" was tapped: the card folds up and the day line moves on
   skipped?: boolean;
 }) {
@@ -61,10 +63,8 @@ export function TonightCardio({
   const title = (id: SessionId) => (id === "long" ? `${SESSION_TITLES.long}, ${longMinutes} min` : SESSION_TITLES[id]);
   const others = MACHINES_FOR[chosen.id].filter((m) => m !== chosen.fit.machine);
   const allDone = WEEKLY.every((id) => doneThisWeek.includes(id));
-  // only the shape and the plain sentence are used here, which don't
-  // depend on your paces
   const preview = (id: SessionId, machine = MACHINES_FOR[id][0]) =>
-    buildSession(id, machine, DEFAULT_RUN_PROFILE, { longMinutes, measurement: "metric" });
+    buildSession(id, machine, profile, { longMinutes, measurement: "metric" });
   const chosenPreview = preview(chosen.id, chosen.fit.machine);
 
   return (

@@ -11,6 +11,7 @@ import { DayChange, DaySwaps, type SwapOptions } from "@/app/day-swaps";
 import { DayExerciseList } from "@/app/dashboard";
 import { DoThisToday } from "./do-this-today";
 import { classifyDay } from "@/lib/program/day-profile";
+import { isOptionalRow } from "@/lib/set-code";
 import { buildSession, DEFAULT_RUN_PROFILE, MACHINES_FOR, SESSION_TITLES } from "@/lib/program/running";
 import { preferredCooldown } from "@/lib/program/cooldowns";
 import { defaultWarmup } from "@/lib/program/warmups";
@@ -68,7 +69,7 @@ export default async function DayPage({ params }: Params) {
     current: { liftId: lift?.id ?? null, run: eff.run, coreId: eff.core?.id ?? null },
     liftStarted: liftDone,
   };
-  const minutes = (lift ? Math.round(lift.plan_day_exercises.reduce((n, e) => n + e.prescribed_sets, 0) * 1.6 + 5) : 0) + (runSession?.minutes ?? 0) + (eff.core ? 15 : 0) + Math.round((warm.seconds ?? 0) / 60) + Number(stretch.dose?.match(/(\d+)/)?.[1] ?? 0);
+  const minutes = (lift ? Math.round(lift.plan_day_exercises.filter((e) => !isOptionalRow(e.notes)).reduce((n, e) => n + e.prescribed_sets, 0) * 1.6 + 5) : 0) + (runSession?.minutes ?? 0) + (eff.core ? 15 : 0) + Math.round((warm.seconds ?? 0) / 60) + Number(stretch.dose?.match(/(\d+)/)?.[1] ?? 0);
 
   const row = ({
     name,
