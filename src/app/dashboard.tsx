@@ -377,7 +377,7 @@ export async function Dashboard({ userId }: Props) {
         : {
         key,
         title: todayDay || ownWorkout ? "Workout" : "Rest",
-        line: ownWorkout ? "Your own workout" : todayDay ? `${formatDayLabel(todayDay.day_number, todayDay.name).name}, ${mainCount} exercises${extraMinutes > 0 ? `, +${extraMinutes} min if you have time` : ""}` : "Nothing planned",
+        line: ownWorkout ? "Your own workout" : todayDay ? `${formatDayLabel(todayDay.day_number, todayDay.name).name}, ${mainCount} exercises${extraMinutes > 0 && !todaySession?.finished_at ? `, +${extraMinutes} min if you have time` : ""}` : "Nothing planned",
         state: stateOf("workout"),
         href: sessionHref,
         minutes: workoutMinutes,
@@ -599,7 +599,9 @@ export function MorningCard({
 }) {
   const hours = Math.floor(minutes / 60);
   const mins = minutes % 60;
-  const left = minutes === 0 ? "All done" : `About ${hours > 0 ? `${hours} h ` : ""}${mins > 0 || hours === 0 ? `${mins} min` : ""} left`;
+  // a finished day says so up here, in words. nothing at the bottom looks
+  // tappable once there is nothing left to do
+  const left = cta.done ? cta.label : minutes === 0 ? "All done" : `About ${hours > 0 ? `${hours} h ` : ""}${mins > 0 || hours === 0 ? `${mins} min` : ""} left`;
   return (
     <section className="card overflow-hidden">
       <div className="space-y-4 p-5">
@@ -698,15 +700,13 @@ export function MorningCard({
           </li>
         </ul>
 
-        {order && steps.some((st) => st.key === "cardio") && steps.some((st) => st.key === "core") && (
+        {!cta.done && order && steps.some((st) => st.key === "cardio") && steps.some((st) => st.key === "core") && (
           <div className="-mt-1 flex justify-end">
             <DayOrderControl order={order} />
           </div>
         )}
 
-        {cta.done ? (
-          <div className="btn btn-secondary btn-block pointer-events-none opacity-70">{cta.label}</div>
-        ) : cta.href ? (
+        {cta.done ? null : cta.href ? (
           <Link href={cta.href} className="btn btn-primary btn-block">
             {cta.label}
           </Link>
