@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { chime, keepAwake, unlockAudio } from "@/lib/display/chime";
 import { useLocalizeDistance } from "@/lib/display/units";
+import { RunScreen, type RunControls } from "../../cardio/run-screen";
 
 // level is the treadmill incline. stretch steps have none and show by name.
 export type CardioStep = { label: string; seconds: number; level?: number; sub?: string };
@@ -109,7 +110,10 @@ export function CardioTimer({
   big = false,
   autoStart = false,
   listSteps = false,
+  runControls,
 }: {
+  // a machine session: once started, the run screen takes over the phone
+  runControls?: RunControls;
   // the whole sequence under the clock, the current one lit: for the
   // stretches, where knowing what's coming is half the point
   listSteps?: boolean;
@@ -275,6 +279,8 @@ export function CardioTimer({
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setNow(t);
     setLeftMs(left);
+    // a paused timer never ticks, so say where it stands
+    elapsedRef.current?.(gone);
     if (saved.endAt != null) {
       setEndAt(saved.endAt);
       keepAwake().then((lock) => {
@@ -383,6 +389,29 @@ export function CardioTimer({
   const stepMs = (current?.seconds ?? totalSeconds) * 1000;
   const longCue = (current?.sub?.length ?? 0) > 56;
   const stepFraction = steps.length === 0 ? remaining / totalMs : started ? stepEndsIn / stepMs : 1;
+
+  if (runControls && started && !doneAll) {
+    return (
+      <RunScreen
+        {...runControls}
+        running={running}
+        steps={steps}
+        stepIndex={stepIndex}
+        stepLeft={clock(steps.length > 0 ? stepEndsIn : remaining)}
+        totalLeft={clock(remaining)}
+        fractionDone={elapsed / totalMs}
+        flashing={flashing}
+        nextLabel={next ? localize(next.label) : null}
+        onPause={pause}
+        onResume={start}
+        onReset={() => {
+          reset();
+          runControls.onDiscard();
+        }}
+        onNextStep={() => jumpTo(stepIndex + 1)}
+      />
+    );
+  }
 
   if (ownPace && canOwnPace && !running) {
     return (
