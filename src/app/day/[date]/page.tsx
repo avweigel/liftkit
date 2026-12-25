@@ -7,12 +7,13 @@ import { formatDayLabel } from "@/lib/display/format-day";
 import { Horizon } from "@/components/horizon";
 import { WeekRail } from "@/app/week-rail";
 import { loadWeek } from "@/lib/week-data";
+import { loadRunProfile } from "@/lib/running-data";
 import { DayChange, DaySwaps, type SwapOptions } from "@/app/day-swaps";
 import { DayExerciseList } from "@/app/dashboard";
 import { DoThisToday } from "./do-this-today";
 import { classifyDay } from "@/lib/program/day-profile";
 import { isOptionalRow } from "@/lib/set-code";
-import { buildSession, DEFAULT_RUN_PROFILE, MACHINES_FOR, SESSION_TITLES } from "@/lib/program/running";
+import { buildSession, MACHINES_FOR, SESSION_TITLES } from "@/lib/program/running";
 import { preferredCooldown } from "@/lib/program/cooldowns";
 import { defaultWarmup } from "@/lib/program/warmups";
 import { suggestedFlow } from "@/lib/program/mobility";
@@ -44,7 +45,7 @@ export default async function DayPage({ params }: Params) {
   const weekday = weekdayOf(date);
   const mondayIso = weekStart({ iso: date, weekday });
 
-  const week = await loadWeek(supabase, user.id, mondayIso, today.iso);
+  const [week, runProfile] = await Promise.all([loadWeek(supabase, user.id, mondayIso, today.iso), loadRunProfile(user.id)]);
   if (!week) redirect("/");
   const { planDays, coreDays, templates, resolve, liftDoneOn, coreDoneOn, runOn, railDays, longMinutes } = week;
 
@@ -53,7 +54,7 @@ export default async function DayPage({ params }: Params) {
   const kind = lift ? classifyDay(lift.name, lift.plan_day_exercises.map((e) => e.exercise?.name ?? "")).kind : "other";
   const warm = defaultWarmup(kind).open;
   const stretch = preferredCooldown(kind, !!eff.run);
-  const runSession = eff.run ? buildSession(eff.run, MACHINES_FOR[eff.run][0], DEFAULT_RUN_PROFILE, { longMinutes, measurement: "metric" }) : null;
+  const runSession = eff.run ? buildSession(eff.run, MACHINES_FOR[eff.run][0], runProfile, { longMinutes, measurement: "metric" }) : null;
   const ran = runOn(date);
   const liftDone = liftDoneOn(date);
   const coreDone = coreDoneOn(date);

@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
-import { DEFAULT_RUN_PROFILE, nextLongMinutes, sinceLastGap, type DayContext, type RunProfile, type SessionId } from "@/lib/program/running";
+import { DEFAULT_RUN_PROFILE, longMinutesAt, sinceLastGap, type DayContext, type RunProfile, type SessionId } from "@/lib/program/running";
 import { classifyDay, type DayProfile } from "@/lib/program/day-profile";
 import { addDays, localToday, nextWeekday, weekStart } from "@/lib/local-date";
 
@@ -28,7 +28,7 @@ export const EARNED = "earned";
 
 export async function loadRunProfile(userId: string): Promise<RunProfile> {
   const supabase = await createClient();
-  const [{ data }, { data: logs }] = await Promise.all([
+  const [{ data }, { data: logs }, longLevel] = await Promise.all([
     supabase
       .from("profiles")
       .select("max_hr, easy_pace_s")
@@ -40,6 +40,7 @@ export async function loadRunProfile(userId: string): Promise<RunProfile> {
       .eq("user_id", userId)
       .eq("notes", EARNED)
       .returns<Array<{ session: SessionId | null; machine: string | null }>>(),
+    loadLongLevel(userId),
   ]);
   const earned = (id: SessionId) => (logs ?? []).filter((l) => l.session === id).length;
   return {
@@ -47,19 +48,27 @@ export async function loadRunProfile(userId: string): Promise<RunProfile> {
     easyPaceS: data?.easy_pace_s ?? DEFAULT_RUN_PROFILE.easyPaceS,
     intervalLevel: earned("intervals"),
     walkLevel: earned("walk"),
+    easyLevel: earned("easy"),
+    strideLevel: earned("strides"),
+    longLevel,
   };
 }
 
-export async function loadLongMinutes(userId: string): Promise<number> {
+// finished long runs in a row, without a gap that resets the build
+async function loadLongLevel(userId: string): Promise<number> {
   const supabase = await createClient();
   const { data } = await supabase
     .from("cardio_logs")
-    .select("minutes, logged_on")
+    .select("logged_on, notes")
     .eq("user_id", userId)
     .eq("session", "long")
     .order("logged_on", { ascending: true })
-    .returns<Array<{ minutes: number | null; logged_on: string }>>();
-  return nextLongMinutes(sinceLastGap(data ?? [], localToday().iso).map((r) => r.minutes ?? 0).filter((m) => m > 0));
+    .returns<Array<{ logged_on: string; notes: string | null }>>();
+  return sinceLastGap(data ?? [], localToday().iso).filter((r) => r.notes === EARNED).length;
+}
+
+export async function loadLongMinutes(userId: string): Promise<number> {
+  return longMinutesAt(await loadLongLevel(userId));
 }
 
 // everything pickForToday needs, loaded on its own so pages other than

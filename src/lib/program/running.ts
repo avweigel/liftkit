@@ -31,7 +31,7 @@ export const isTreadmill = (m: Machine) => TREADMILL.includes(m);
 
 // intervalLevel is how many interval sessions were finished at the set
 // speed: each one moves the ladder below up a step
-export type RunProfile = { maxHr: number; easyPaceS: number; intervalLevel?: number; walkLevel?: number; legsToday?: boolean };
+export type RunProfile = { maxHr: number; easyPaceS: number; intervalLevel?: number; walkLevel?: number; longLevel?: number; easyLevel?: number; strideLevel?: number; legsToday?: boolean };
 export const DEFAULT_RUN_PROFILE: RunProfile = { maxHr: 190, easyPaceS: 466 };
 export const GOAL_EASY_PACE_S = 373;
 
@@ -80,7 +80,7 @@ export const MACHINES_FOR: Record<SessionId, Machine[]> = {
   // reaches 5 km
   long: ["runwalk", "run", "negsplit", "outside"],
   strides: ["run", "outside"],
-  easy: ["run", "runwalk", "ratio21", "ratio61", "elliptical", "bike", "row", "stairs", "outside"],
+  easy: ["runwalk", "run", "ratio21", "ratio61", "elliptical", "bike", "row", "stairs", "outside"],
   walk: ["walk", "stairs", "outside"],
 };
 
@@ -113,13 +113,17 @@ export function zonesFor(maxHr: number): Zones {
 }
 
 // treadmill speeds follow from your easy pace, so they move with you
+export const WALK_KMH = 4.5;
 export function speedsFor(easyPaceS: number) {
   const easy = 3600 / easyPaceS;
   const r = (n: number) => Math.round(n * 10) / 10;
   return {
     easy: r(easy),
     warm: r(easy * 0.95),
-    recover: r(easy * 0.9),
+    // a walk, not a jog: heart rate comes down between reps, so the next
+    // one can be as good as the last
+    recover: WALK_KMH,
+    cool: r(easy * 0.9),
     steady: r(easy * 1.1),
     hard: r(easy * 1.3),
     stride: r(easy * 1.4),
@@ -154,10 +158,27 @@ export function intervalRung(easyPaceS: number, level: number) {
 // session is logged, so a later pace change can't undo an earned step.
 const CLEAN_TOLERANCE_KM = 0.1;
 export function finishedAsPlanned(id: SessionId, machine: Machine, minutes: number | null, km: number | null, profile: RunProfile): boolean {
-  if (!(id === "intervals" && machine === "run") && !(id === "walk" && machine === "walk")) return false;
+  const byTime = (id === "walk" && machine === "walk") || ((id === "long" || id === "easy") && machine === "runwalk");
+  const byDistance = (id === "intervals" || id === "strides") && machine === "run";
+  if (!byTime && !byDistance) return false;
   const plan = buildSession(id, machine, profile, { longMinutes: 45, measurement: "metric" });
-  if (id === "walk") return minutes != null && minutes >= plan.minutes;
+  // the easy ones are earned by time: slowing down to keep heart rate low
+  // is doing them right
+  if (byTime) return minutes != null && minutes >= plan.minutes;
   return km != null && km >= sessionKm(plan.steps) - CLEAN_TOLERANCE_KM;
+}
+
+// strides get longer first, then quicker
+const STRIDE_SECONDS = [20, 25, 30];
+const STRIDE_STEP_KMH = 0.4;
+export function strideRung(easyPaceS: number, level: number) {
+  const at = (l: number) => ({
+    seconds: STRIDE_SECONDS[l % STRIDE_SECONDS.length],
+    kmh: Math.round((speedsFor(easyPaceS).stride + Math.floor(l / STRIDE_SECONDS.length) * STRIDE_STEP_KMH) * 10) / 10,
+  });
+  const now = at(level);
+  const then = at(level + 1);
+  return { ...now, next: then.kmh > now.kmh ? `the quick parts go to ${then.kmh} km/h and back to ${then.seconds} s` : `the quick parts are ${then.seconds} s` };
 }
 
 // the hill walk climbs the same way: 1% steeper each time, then after
@@ -175,11 +196,33 @@ export function formatPace(secondsPerKm: number, m: Measurement): string {
 
 // ---------- long run progression ----------
 
-// starts at 45, adds 5 each time, every fourth one is a shorter 40 to
-// absorb the build. tops out at 55: the long run shares a morning with
-// core and a stretch, and the gym closes the window at 6:10.
-export const MAX_LONG_MINUTES = 55;
-// weeks away undo some of it, so after a gap the build starts over at 45
+// run/walk with 1 min walks. it grows a round at a time to about 55 min,
+// all the morning has room for. after that the time holds and the runs
+// get longer, until most of it is running. every step is over 5 km.
+export const LONG_LADDER = [
+  { run: 3, rounds: 11 },
+  { run: 3, rounds: 12 },
+  { run: 3, rounds: 13 },
+  { run: 4, rounds: 9 },
+  { run: 4, rounds: 10 },
+  { run: 5, rounds: 8 },
+  { run: 6, rounds: 7 },
+  { run: 8, rounds: 5 },
+  { run: 10, rounds: 4 },
+];
+// sunday starts short and earns a round a week until it's a 5k too
+const EASY_FIRST_ROUNDS = 6;
+const EASY_MAX_ROUNDS = 11;
+const rungMinutes = (r: { run: number; rounds: number }) => 3 + r.run * r.rounds + (r.rounds - 1);
+export function longRung(level: number) {
+  return LONG_LADDER[Math.min(Math.max(0, level), LONG_LADDER.length - 1)];
+}
+export function easyRung(level: number) {
+  return { run: 3, rounds: Math.min(EASY_FIRST_ROUNDS + Math.max(0, level), EASY_MAX_ROUNDS) };
+}
+export const longMinutesAt = (level: number) => rungMinutes(longRung(level));
+
+// weeks away undo some of it, so after a gap the build starts over
 export const LONG_GAP_DAYS = 21;
 export function sinceLastGap<T extends { logged_on: string }>(logs: T[], todayIso: string): T[] {
   const days = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / 86_400_000;
@@ -188,14 +231,6 @@ export function sinceLastGap<T extends { logged_on: string }>(logs: T[], todayIs
   const last = logs[logs.length - 1];
   return !last || days(last.logged_on, todayIso) > LONG_GAP_DAYS ? [] : logs.slice(from);
 }
-export function nextLongMinutes(previous: number[]): number {
-  const n = previous.length;
-  if (n === 0) return 45;
-  if ((n + 1) % 4 === 0) return 40;
-  const lastBuild = [...previous].reverse().find((m) => m > 40) ?? 40;
-  return Math.min(MAX_LONG_MINUTES, lastBuild + 5);
-}
-
 // ---------- the sessions ----------
 
 export type Step = { label: string; sub: string; seconds: number; level: number };
@@ -259,7 +294,7 @@ export function buildSession(
   const detail: Record<Effort, string> = {
     warm: "warming up",
     easy: "you could talk",
-    recover: "jog or walk it off",
+    recover: "walk it off",
     steady: "a few words at a time",
     hard: "8 of 10, a push you can repeat",
     stride: "quick and relaxed, not a sprint",
@@ -271,7 +306,7 @@ export function buildSession(
   // otherwise the effort itself
   const label = (e: Effort): string => {
     if (isTreadmill(machine)) {
-      const kmh = { warm: v.warm, easy: v.easy, recover: v.recover, steady: v.steady, hard: v.hard, stride: v.stride, cool: v.recover }[e];
+      const kmh = { warm: v.warm, easy: v.easy, recover: v.recover, steady: v.steady, hard: v.hard, stride: v.stride, cool: v.cool }[e];
       return `${kmh} km/h`;
     }
     if (machine === "row") {
@@ -503,7 +538,7 @@ export function buildSession(
       title: SESSION_TITLES.intervals,
       minutes: INTERVAL_MINUTES,
       goal: "VO2 max",
-      plain: `6 min easy, then ${rung.reps} pushes of ${clock(rung.work)}${machine === "run" ? ` at ${rung.kmh} km/h` : ""} with ${clock(rung.rest)} easy between, then ${clock(cool)} easy.`,
+      plain: `6 min easy, then ${rung.reps} pushes of ${clock(rung.work)}${machine === "run" ? ` at ${rung.kmh} km/h` : ""} with ${clock(rung.rest)} ${isTreadmill(machine) || machine === "outside" ? "walking" : "easy"} between, then ${clock(cool)} easy.`,
       why:
         machine === "run"
           ? `Step ${rung.index + 1} of ${INTERVAL_LADDER.length} at ${rung.kmh} km/h. Finish at this speed and next time ${nextUp}. Turn it down and you get this step again.`
@@ -512,93 +547,48 @@ export function buildSession(
       outside: [
         `6 min easy (${easyPace}, HR under ${z.easy[1]}).`,
         `${rung.reps} pushes of ${clock(rung.work)}, around ${pace(3600 / rung.kmh)}. Heart rate lags on short reps, so go by feel.`,
-        `${clock(rung.rest)} easy jog or walk between, until HR drops toward ${z.recover}.`,
+        `${clock(rung.rest)} walk between, until HR drops toward ${z.recover}.`,
         `${clock(cool)} easy to finish. A gentle hill for the pushes works well too.`,
       ],
     };
   }
 
-  // run/walk: the same easy work in 3 min runs with 1 min walks between.
-  // the walks keep the heart rate honest, which is the point of easy running.
+  // run/walk: easy the whole way, each run a notch quicker than the last.
+  // the walks keep the heart rate down, the climb gives you something to chase
   if (machine === "runwalk" && (id === "easy" || id === "long")) {
-    const baseTotal = id === "long" ? opts.longMinutes : 35;
-    const baseRounds = Math.round((baseTotal - 3) / 4);
-    // about 0.6 km a round. more rounds until it's 5 km
-
-    // the ladder's average speed is about easy pace, so each round is
-    // about 3 min of running plus a walk. add rounds until it's 5 km
-    let rounds = baseRounds;
-
-    // every run a notch quicker: from a bit under easy pace to a push at
-    // the end. the walks keep it honest, the ladder gives you something
-    // to chase. the top of the ladder is about the goal easy pace.
-    // the long one stays easy to the end: it's there for the easy minutes
-    const climb = id === "long" ? 0.16 : 0.26;
-    const ramp = (i: number) => r1(easyKmh * (0.92 + (climb * i) / Math.max(1, rounds - 1)));
-    const pushFrom = () => (id === "long" ? rounds : rounds - 2);
-    const walkStep = (minutes: number): Step => ({
-      label: "4.5 km/h",
-      sub: `Walk it off. ${hr("easy")}`,
-      seconds: Math.round(minutes * 60),
-      level: 2,
-    });
-    const runStep = (i: number, minutes: number): Step => {
-      const push = i >= pushFrom();
-      return {
-        label: `${ramp(i)} km/h`,
-        sub: push ? `Run ${i + 1} of ${rounds}. Push, ${hr("steady")}` : `Run ${i + 1} of ${rounds}. Easy, ${hr("easy")}`,
-        seconds: Math.round(minutes * 60),
-        level: push ? 6 : 3 + Math.round((2 * i) / Math.max(1, rounds - 1)),
-      };
-    };
+    const level = (id === "long" ? profile.longLevel : profile.easyLevel) ?? 0;
+    const at = id === "long" ? longRung : easyRung;
+    const { run, rounds } = at(level);
+    const next = at(level + 1);
+    const ramp = (i: number) => r1(easyKmh * (0.92 + (0.16 * i) / Math.max(1, rounds - 1)));
+    const walkStep = (minutes: number): Step => ({ label: `${WALK_KMH} km/h`, sub: `Walk it off. ${hr("easy")}`, seconds: minutes * 60, level: 2 });
     const steps: Step[] = [walkStep(3)];
-    let used = 3;
     for (let i = 0; i < rounds; i++) {
-      steps.push(runStep(i, 3));
-      used += 3;
-      if (i < rounds - 1) {
-        steps.push(walkStep(1));
-        used += 1;
-      }
+      steps.push({ label: `${ramp(i)} km/h`, sub: `Run ${i + 1} of ${rounds}. Easy, ${hr("easy")}`, seconds: run * 60, level: 3 + Math.round((2 * i) / Math.max(1, rounds - 1)) });
+      if (i < rounds - 1) steps.push(walkStep(1));
     }
-    // not 5 km yet? another round, with the ladder stretched over it
-    while (sessionKm(steps) < MIN_RUN_KM && rounds < 20) {
-      rounds++;
-      steps.length = 0;
-      steps.push(walkStep(3));
-      used = 3;
-      for (let i = 0; i < rounds; i++) {
-        steps.push(runStep(i, 3));
-        used += 3;
-        if (i < rounds - 1) {
-          steps.push(walkStep(1));
-          used += 1;
-        }
-      }
-    }
-    const low = ramp(0);
-    const high = ramp(rounds - 1);
-    const total = used;
+    const total = rungMinutes({ run, rounds });
+    const nextUp =
+      next.run === run && next.rounds === rounds
+        ? "You're at the top: from here your easy pace is what goes up."
+        : next.run > run
+          ? `Finish it and next time the runs go from ${run} to ${next.run} min.`
+          : `Finish it and next time you get one more round, ${rungMinutes(next)} min.`;
     return {
       id,
       machine,
-      title: id === "long" ? `Long run/walk, ${total} min` : "Run/walk ladder",
+      title: id === "long" ? "Long run/walk" : "Easy run/walk",
       minutes: total,
       goal: id === "long" ? "Aerobic engine" : "Aerobic base",
-      plain: `3 min walk, then ${rounds} rounds of 3 min running and 1 min walking. Each run a notch quicker, ${low} to ${high} km/h${id === "long" ? ", easy the whole way" : ", with the last two as a push"}. About ${r1(sessionKm(steps))} km.`,
-      why:
-        id === "long"
-          ? "The run that does the most for your easy pace: lots of easy minutes, with walk breaks to keep them easy. It grows 5 min at a time and never stops short of 5 km."
-          : "Walk breaks keep easy running easy, and the ladder gives each run a target. The last two runs are at the pace you're working toward.",
+      plain: `3 min walk, then ${rounds} rounds of ${run} min running and 1 min walking. Each run a notch quicker, ${ramp(0)} to ${ramp(rounds - 1)} km/h, easy the whole way. About ${r1(sessionKm(steps))} km.`,
+      why: `${id === "long" ? "The run that does the most for your easy pace." : "More easy minutes for your easy pace, building up to a second 5k in the week."} Slow down if heart rate passes ${z.easy[1]}, that still counts. ${nextUp}`,
       steps,
       outside: [
-        `3 min walk, then ${rounds} rounds of run 3 min, walk 1 min.`,
-        `Start the runs slower than ${easyPace} and make each one a little quicker. Heart rate under ${z.easy[1]}${id === "long" ? " the whole way" : " until the last two runs"}.`,
-        ...(id === "long" ? [] : [`Last two runs: a push, around ${steadyPace}, HR ${z.steady[0]} to ${z.steady[1]}.`]),
+        `3 min walk, then ${rounds} rounds of run ${run} min, walk 1 min.`,
+        `Start slower than ${easyPace} and make each run a little quicker. Heart rate under ${z.easy[1]} the whole way.`,
       ],
     };
   }
-
 
   if (id === "long") {
     const total = opts.longMinutes;
@@ -620,27 +610,29 @@ export function buildSession(
   }
 
   if (id === "strides") {
-    // 25 min: 16 easy, six strides, 3 easy
-    const easyMinutes = 16;
-    const steps = [step("easy", easyMinutes)];
+    // 25 min in small pieces: 5 easy, six rounds of easy / quick / walk
+    const { seconds: quick, kmh, next } = strideRung(profile.easyPaceS, profile.strideLevel ?? 0);
+    const steps = [step("warm", 5)];
     for (let i = 0; i < 6; i++) {
-      steps.push(step("stride", 1 / 3));
-      steps.push(step("recover", 2 / 3));
+      steps.push(step("easy", 2));
+      const burst = step("stride", quick / 60);
+      steps.push({ ...burst, label: isTreadmill(machine) ? `${kmh} km/h` : burst.label, sub: `${i + 1} of 6. Quick and relaxed, tall, light feet` });
+      steps.push(step("recover", (60 - quick) / 60));
     }
-    steps.push(step("easy", 3));
+    steps.push(step("cool", 2));
     return {
       id,
       machine,
       title: SESSION_TITLES.strides,
-      minutes: easyMinutes + 9,
-      goal: "Aerobic base, running form",
-      plain: `${easyMinutes} min easy, then 6 quick 20 second bursts with easy jogging between, then 3 min easy.${machine === "run" ? ` About ${Math.round(sessionKm(steps) * 10) / 10} km.` : ""}`,
-      why: "Mostly easy running for your base. The six short strides at the end teach your legs a quicker, smoother stride without tiring you out.",
+      minutes: 25,
+      goal: "Running form, leg speed",
+      plain: `5 min easy, then 6 rounds: 2 min easy, ${quick} s quick${machine === "run" ? ` at ${kmh} km/h` : ""}, ${60 - quick} s walk. 2 min easy to finish.${machine === "run" ? ` About ${r1(sessionKm(steps))} km.` : ""}`,
+      why: `Gets your legs used to faster running while it's too short to hurt, so Monday's pushes feel slower. Finish it as set and next time ${next}.`,
       steps,
       outside: [
-        `${easyMinutes} min easy at ${easyPace}, HR under ${z.easy[1]}.`,
-        "6 x 20 s strides: build to quick and smooth, tall, light feet. Walk or jog 40 s between.",
-        "3 min easy to finish.",
+        `5 min easy, HR under ${z.easy[1]}.`,
+        `6 rounds: 2 min easy at ${easyPace}, ${quick} s quick and smooth, ${60 - quick} s walk.`,
+        "2 min easy to finish.",
       ],
     };
   }
@@ -775,7 +767,7 @@ export function fitFor(id: SessionId, ctx: DayContext): Fit {
         ? { ok: false, note: "Strides want fresh legs. Better on a day without leg lifting.", machine: "run" }
         : { ok: true, note: "No impact after this morning's legs, same easy work.", machine: "elliptical" };
     }
-    return { ok: true, note: legsTomorrow ? "Easy keeps your legs fresh for tomorrow." : "Easy running builds your base.", machine: "run" };
+    return { ok: true, note: legsTomorrow ? "Easy keeps your legs fresh for tomorrow." : "Easy running builds your base.", machine: id === "easy" ? "runwalk" : "run" };
   }
 
   return { ok: true, note: "Always fine. Movement without fatigue.", machine: "walk" };
