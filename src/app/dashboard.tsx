@@ -365,7 +365,7 @@ export async function Dashboard({ userId }: Props) {
   const mainCount = todayDay ? todayDay.plan_day_exercises.filter((e) => !isOptionalRow(e.notes)).length : 0;
   const cooldownMinutes = Number(cooldownPick?.dose?.match(/(\d+)/)?.[1] ?? 10);
   const warmupMinutes = Math.round((warmupPick.seconds ?? 480) / 60);
-  const coreMinutes = /after the run/i.test(core?.suggested.name ?? "") ? 10 : 15;
+  const coreMinutes = /short|after the run/i.test(core?.suggested.name ?? "") ? 10 : 15;
   const sessionHref = todaySession ? `/log/${todaySession.id}` : null;
   type MorningStep = { key: string; title: string; line: string; state: StepState; href: string | null; minutes: number; action: RowAction };
   const stepFor = (key: string): MorningStep | null => {
