@@ -309,9 +309,11 @@ export async function Dashboard({ userId }: Props) {
       href: planned ? `/cardio?session=${planned}&machine=${plannedMachine(planned, runProfile.lastTest, iso)}` : null,
     };
   });
-  // the latest run asks for its heart rate: today's always, yesterday's
-  // until it has one
-  const hrLog = [...(cardioRows ?? [])].reverse().find((c) => c.logged_on === local.iso || (c.logged_on === yesterday && c.avg_hr == null)) ?? null;
+  // the latest easy or long run asks for its heart rate: today's always,
+  // yesterday's until it has one. not the hard days: their average mixes
+  // pushes with walks and says nothing, finishing the reps is the measure
+  const isEasyRun = (c: CardioLog) => sessionOf(c) === "easy" || sessionOf(c) === "long";
+  const hrLog = [...(cardioRows ?? [])].reverse().filter(isEasyRun).find((c) => c.logged_on === local.iso || (c.logged_on === yesterday && c.avg_hr == null)) ?? null;
   const tomorrowRun = weekCardio.find((w) => w.weekday === nextWeekday(local.weekday)) ?? null;
 
   // the rail: seven days, what each holds, what's done
