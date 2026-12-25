@@ -16,7 +16,7 @@ import {
 import { classifyDay, type DayProfile } from "@/lib/program/day-profile";
 import {
   buildSession,
-  MACHINES_FOR,
+  plannedMachine,
   pickForToday,
   SESSION_TITLES,
   SHORT_TITLES,
@@ -31,6 +31,7 @@ import { CORE_BY_WEEKDAY, coreByLetter, resolveDay, type DayOverride } from "@/l
 import { WeekRail, type RailDay } from "./week-rail";
 import { DayChange, DaySwaps, type SwapOptions } from "./day-swaps";
 import { DayOrderControl } from "./day-order-control";
+import { HeartRateCard } from "./heart-rate-card";
 import { RowActions, type RowAction } from "./row-actions";
 
 type SessionRow = {
@@ -186,7 +187,7 @@ export async function Dashboard({ userId }: Props) {
   // a week of cardio, plus the day before monday so tuesday can see it
   const { data: cardioRows } = await supabase
     .from("cardio_logs")
-    .select("id, logged_on, kind, session, machine, minutes, km")
+    .select("id, logged_on, kind, session, machine, minutes, km, avg_hr")
     .eq("user_id", userId)
     .gte("logged_on", addDays(mondayIso, -1))
     .order("created_at", { ascending: true })
@@ -266,6 +267,8 @@ export async function Dashboard({ userId }: Props) {
     return i === nowIdx ? "now" : "later";
   };
   // the morning as a list, in your order, with where each piece goes
+  const testFit = running.options.find((o) => o.id === "long")?.fit;
+  if (testFit?.machine === "runwalk") testFit.machine = plannedMachine("long", runProfile.lastTest, local.iso);
   const cardioFit = running.options.find((o) => o.id === running.pick)?.fit;
   const cardioSession = cardioFit
     ? buildSession(running.pick, cardioFit.machine, runProfile, { longMinutes, measurement: "metric" })
@@ -273,8 +276,8 @@ export async function Dashboard({ userId }: Props) {
   // the week's runs, one cell per day: what's planned, what got done,
   // and what slipped. minutes come from the session as it would be built
   // today, so the long run shows its current length
-  const plannedMinutes = (id: SessionId) =>
-    buildSession(id, MACHINES_FOR[id][0], runProfile, { longMinutes, measurement: "metric" }).minutes;
+  const plannedMinutes = (id: SessionId, iso: string) =>
+    buildSession(id, plannedMachine(id, runProfile.lastTest, iso), runProfile, { longMinutes, measurement: "metric" }).minutes;
   const doneIds = cardioWeek.map(sessionOf);
   const weekCardio: WeekCardioDay[] = [1, 2, 3, 4, 5, 6, 7].map((d) => {
     const iso = addDays(mondayIso, d - 1);
@@ -299,13 +302,16 @@ export async function Dashboard({ userId }: Props) {
     return {
       weekday: d,
       planned,
-      plannedMinutes: planned ? plannedMinutes(planned) : null,
+      plannedMinutes: planned ? plannedMinutes(planned, iso) : null,
       logged,
       when,
       state,
-      href: planned ? `/cardio?session=${planned}&machine=${MACHINES_FOR[planned][0]}` : null,
+      href: planned ? `/cardio?session=${planned}&machine=${plannedMachine(planned, runProfile.lastTest, iso)}` : null,
     };
   });
+  // the latest run asks for its heart rate: today's always, yesterday's
+  // until it has one
+  const hrLog = [...(cardioRows ?? [])].reverse().find((c) => c.logged_on === local.iso || (c.logged_on === yesterday && c.avg_hr == null)) ?? null;
   const tomorrowRun = weekCardio.find((w) => w.weekday === nextWeekday(local.weekday)) ?? null;
 
   // the rail: seven days, what each holds, what's done
@@ -518,6 +524,15 @@ export async function Dashboard({ userId }: Props) {
             .filter(Boolean)
             .join(", ") || "Rest day"}
           tomorrowHref={`/day/${tomorrowIso}`}
+        />
+      )}
+
+      {hrLog && (
+        <HeartRateCard
+          key={hrLog.id}
+          logId={hrLog.id}
+          title={hrLog.logged_on === local.iso ? "How was the run?" : "How was yesterday's run?"}
+          initial={hrLog.avg_hr ?? null}
         />
       )}
 

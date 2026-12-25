@@ -13,7 +13,7 @@ import { DayExerciseList } from "@/app/dashboard";
 import { DoThisToday } from "./do-this-today";
 import { classifyDay } from "@/lib/program/day-profile";
 import { isOptionalRow } from "@/lib/set-code";
-import { buildSession, MACHINES_FOR, SESSION_TITLES } from "@/lib/program/running";
+import { buildSession, plannedMachine, SESSION_TITLES } from "@/lib/program/running";
 import { preferredCooldown } from "@/lib/program/cooldowns";
 import { defaultWarmup } from "@/lib/program/warmups";
 import { suggestedFlow } from "@/lib/program/mobility";
@@ -54,7 +54,7 @@ export default async function DayPage({ params }: Params) {
   const kind = lift ? classifyDay(lift.name, lift.plan_day_exercises.map((e) => e.exercise?.name ?? "")).kind : "other";
   const warm = defaultWarmup(kind).open;
   const stretch = preferredCooldown(kind, !!eff.run);
-  const runSession = eff.run ? buildSession(eff.run, MACHINES_FOR[eff.run][0], runProfile, { longMinutes, measurement: "metric" }) : null;
+  const runSession = eff.run ? buildSession(eff.run, plannedMachine(eff.run, runProfile.lastTest, date), runProfile, { longMinutes, measurement: "metric" }) : null;
   const ran = runOn(date);
   const liftDone = liftDoneOn(date);
   const coreDone = coreDoneOn(date);
@@ -156,7 +156,7 @@ export default async function DayPage({ params }: Params) {
               line: ran ? `${SESSION_TITLES[sessionOf(ran)]} logged${ran.km ? `, ${Number(ran.km).toFixed(1)} km` : ""}` : runSession ? `${runSession.title}, ${runSession.minutes} min` : "",
               done: !!ran,
               swap: "cardio",
-              href: eff.run && !ran ? `/cardio?session=${eff.run}&machine=${MACHINES_FOR[eff.run][0]}` : undefined,
+              href: eff.run && !ran ? `/cardio?session=${eff.run}&machine=${plannedMachine(eff.run, runProfile.lastTest, date)}` : undefined,
             })}
             {row({ name: eff.core ? "Core" : "No core", line: eff.core ? (eff.core.name ?? "Core") : "", done: coreDone, swap: "core" })}
             {(lift || eff.run) && row({ name: "Stretch", line: stretch.name })}

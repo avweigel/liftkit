@@ -11,6 +11,7 @@ export type CardioLog = {
   machine: string | null;
   minutes: number | null;
   km?: number | null;
+  avg_hr?: number | null;
 };
 
 // logs from before the running plan only have a kind
@@ -28,7 +29,7 @@ export const EARNED = "earned";
 
 export async function loadRunProfile(userId: string): Promise<RunProfile> {
   const supabase = await createClient();
-  const [{ data }, { data: logs }, longLevel] = await Promise.all([
+  const [{ data }, { data: logs }, longLevel, { data: test }] = await Promise.all([
     supabase
       .from("profiles")
       .select("max_hr, easy_pace_s")
@@ -41,6 +42,14 @@ export async function loadRunProfile(userId: string): Promise<RunProfile> {
       .eq("notes", EARNED)
       .returns<Array<{ session: SessionId | null; machine: string | null }>>(),
     loadLongLevel(userId),
+    supabase
+      .from("cardio_logs")
+      .select("logged_on")
+      .eq("user_id", userId)
+      .eq("machine", "test")
+      .order("logged_on", { ascending: false })
+      .limit(1)
+      .maybeSingle<{ logged_on: string }>(),
   ]);
   const earned = (id: SessionId) => (logs ?? []).filter((l) => l.session === id).length;
   return {
@@ -51,6 +60,7 @@ export async function loadRunProfile(userId: string): Promise<RunProfile> {
     easyLevel: earned("easy"),
     strideLevel: earned("strides"),
     longLevel,
+    lastTest: test?.logged_on ?? null,
   };
 }
 

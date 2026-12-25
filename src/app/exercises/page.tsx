@@ -5,7 +5,7 @@ import { getUnitPrefs } from "@/lib/measurement";
 import { PageHeader } from "@/components/page-header";
 import { ExerciseBrowser, type LibraryItem, type RecentItem } from "./exercise-browser";
 import { NormalizeButton } from "./normalize-button";
-import { LiftProgress, RunningProgress, WristSnapshot, type LiftRow, type WeekRow } from "./progress-overview";
+import { HeartProgress, LiftProgress, RunningProgress, WristSnapshot, type HeartRow, type LiftRow, type WeekRow } from "./progress-overview";
 import { addDays, localToday, weekStart } from "@/lib/local-date";
 import { buildSession, DEFAULT_RUN_PROFILE, sessionKm, WEEKLY, type SessionId } from "@/lib/program/running";
 import { sessionOf, type CardioLog } from "@/lib/running-data";
@@ -50,7 +50,7 @@ export default async function ExercisesPage() {
   const { stored, shown } = await getUnitPrefs();
   const today = localToday();
   const firstWeek = addDays(weekStart(today), -7 * (WEEKS - 1));
-  const [{ data: library }, { data: recentSets }, { data: cardio }] = await Promise.all([
+  const [{ data: library }, { data: recentSets }, { data: cardio }, { data: heartLogs }] = await Promise.all([
     supabase
       .from("exercises")
       .select("id,name,primary_muscle,equipment,owner_id")
@@ -70,6 +70,15 @@ export default async function ExercisesPage() {
       .select("id, logged_on, kind, session, machine, minutes, km")
       .eq("user_id", user!.id)
       .gte("logged_on", firstWeek)
+      .order("logged_on", { ascending: true })
+      .returns<CardioLog[]>(),
+    // all of them, not just the last weeks: the first test is the yardstick
+    supabase
+      .from("cardio_logs")
+      .select("id, logged_on, kind, session, machine, minutes, km, avg_hr")
+      .eq("user_id", user!.id)
+      .in("machine", ["runwalk", "test"])
+      .not("avg_hr", "is", null)
       .order("logged_on", { ascending: true })
       .returns<CardioLog[]>(),
   ]);
@@ -102,6 +111,11 @@ export default async function ExercisesPage() {
       longKm: long ? kmOf(long) : null,
     };
   });
+
+  // easy running only: hard days are meant to push heart rate up
+  const hearts: HeartRow[] = (heartLogs ?? [])
+    .filter((c) => c.avg_hr != null && Number(c.km) > 0 && c.minutes != null)
+    .map((c) => ({ id: c.id, date: c.logged_on, km: Number(c.km), hr: c.avg_hr!, beatsPerKm: Math.round((c.avg_hr! * c.minutes!) / Number(c.km)), test: c.machine === "test" }));
 
   // the main lifts: top working set per session, in the shown unit
   const lifts: LiftRow[] = MAIN_LIFTS.flatMap((name) => {
@@ -138,6 +152,7 @@ export default async function ExercisesPage() {
       <PageHeader title="Progress" subtitle="Running, strength and the wrist. Every lift is further down." />
 
       <RunningProgress weeks={weeks} goalRuns={WEEKLY.length} />
+      <HeartProgress rows={hearts} />
       <LiftProgress lifts={lifts} />
       <WristSnapshot />
 

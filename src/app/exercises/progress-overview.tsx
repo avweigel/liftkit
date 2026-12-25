@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Line, LineChart, ResponsiveContainer, YAxis } from "recharts";
 import { PainScore } from "@/components/pain-score";
+import { nextTestFrom } from "@/lib/program/running";
 
 export type WeekRow = {
   // monday of the week, iso date
@@ -51,7 +52,7 @@ export function RunningProgress({ weeks, goalRuns }: { weeks: WeekRow[]; goalRun
 
       <WeekStrips
         title="Long run, minutes"
-        note="one a week, five more each time"
+        note="up to 54, then the runs get longer"
         weeks={weeks}
         value={(w) => w.longMinutes}
         format={(w) => (w.longMinutes == null ? "" : `${w.longMinutes} min`)}
@@ -124,6 +125,59 @@ function Stat({ label, value, sub }: { label: string; value: string; sub: string
       <div className="num mt-0.5 text-[24px] leading-none">{value}</div>
       <div className="mt-1 text-[12px] text-(--muted)">{sub}</div>
     </div>
+  );
+}
+
+export type HeartRow = { id: string; date: string; km: number; hr: number; beatsPerKm: number; test: boolean };
+
+const shortDate = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+
+// is the heart getting stronger? the test answers it every six weeks, and
+// beats per km gives a rough answer after every easy run
+export function HeartProgress({ rows }: { rows: HeartRow[] }) {
+  const tests = rows.filter((r) => r.test);
+  const first = tests[0];
+  const last = tests[tests.length - 1];
+  const recent = rows.slice(-8).reverse();
+  return (
+    <section className="card space-y-4 p-4">
+      <div className="flex items-baseline justify-between">
+        <h2 className="display text-[22px]">Heart and lungs</h2>
+        {last && <span className="text-[13px] text-(--muted)">next test {shortDate(nextTestFrom(last.date))}</span>}
+      </div>
+      {last ? (
+        <div className="grid grid-cols-2 gap-2">
+          <Stat label="First test" value={`${first.hr}`} sub={shortDate(first.date)} />
+          <Stat
+            label="Latest test"
+            value={tests.length > 1 ? `${last.hr}` : "?"}
+            sub={tests.length > 1 ? (last.hr === first.hr ? "same as the first" : `${Math.abs(last.hr - first.hr)} beats ${last.hr < first.hr ? "lower" : "higher"}`) : "same run, lower is better"}
+          />
+        </div>
+      ) : (
+        <p className="text-[14px] text-(--muted)">Do a long run as the Repeat test to get a starting number.</p>
+      )}
+      {recent.length > 0 && (
+        <div>
+          <div className="mb-1 flex items-baseline justify-between">
+            <span className="text-[14px] font-semibold">Heartbeats per km</span>
+            <span className="text-[12px] text-(--muted)">easy runs, lower is fitter</span>
+          </div>
+          <ul className="divide-y divide-(--border)">
+            {recent.map((r) => (
+              <li key={r.id} className="flex items-baseline gap-3 py-2 text-[14px]">
+                <span className="num w-14 shrink-0 text-(--muted)">{shortDate(r.date)}</span>
+                <span className="min-w-0 flex-1 truncate text-(--muted)">
+                  {r.km.toFixed(1)} km at {r.hr}
+                  {r.test ? ", test" : ""}
+                </span>
+                <span className="num text-[17px]">{r.beatsPerKm}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
   );
 }
 
