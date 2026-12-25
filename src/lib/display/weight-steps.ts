@@ -1,7 +1,7 @@
 import { weightConvention } from "@/lib/display/weight-convention";
 import type { Unit } from "@/lib/display/units-core";
 
-export type WeightKind = "barbell" | "db-pair" | "db-single" | "other";
+export type WeightKind = "barbell" | "db-pair" | "db-single" | "kettlebell" | "other";
 
 // dumbbell racks go 5, 8, 10, 12, then every 5 lb. 8s and 12s are the only
 // sizes that don't land on a multiple of 5.
@@ -15,6 +15,12 @@ const PAIR_TOTALS = DB_SIZES.map((w) => w * 2);
 
 // her rack: 1 kg steps to 10, then 2 kg steps to 32, then 36, 38, 40
 export const DB_SIZES_KG: number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 36, 38, 40];
+
+// her gym's bells
+export const KB_SIZES_KG: number[] = [8, 12, 16, 20, 24, 28, 32];
+// filed under kettlebell, but done with a plate or something light, so the
+// bell sizes don't apply
+const NOT_A_BELL = /\b(march|hold)\b/i;
 
 const PAIR_TOTALS_KG = DB_SIZES_KG.map((w) => w * 2);
 
@@ -33,12 +39,14 @@ export function weightKind(
   if (conv?.equipment === "dumbbell") {
     return conv.mode === "total" ? "db-pair" : "db-single";
   }
+  if (conv?.equipment === "kettlebell" && !NOT_A_BELL.test(name)) return "kettlebell";
   return "other";
 }
 
 function ladder(kind: WeightKind, unit: Unit): number[] | null {
   if (kind === "db-pair") return unit === "kg" ? PAIR_TOTALS_KG : PAIR_TOTALS;
   if (kind === "db-single") return unit === "kg" ? DB_SIZES_KG : DB_SIZES;
+  if (kind === "kettlebell" && unit === "kg") return KB_SIZES_KG;
   return null;
 }
 
@@ -81,7 +89,7 @@ export function stepWeight(
     return dir === 1 ? l[0] : null;
   }
   if (dir === 1) {
-    return l.find((w) => w > current) ?? current + 10;
+    return l.find((w) => w > current) ?? (kind === "kettlebell" ? current : current + 10);
   }
   const lower = [...l].reverse().find((w) => w < current);
   return lower ?? null;

@@ -1,4 +1,4 @@
-import { DB_SIZES_KG, weightKind } from "@/lib/display/weight-steps";
+import { DB_SIZES_KG, KB_SIZES_KG, weightKind } from "@/lib/display/weight-steps";
 
 // double progression for every loaded lift: a rep range, every set at the
 // top of it with nothing in hand, then the weight goes up one step and
@@ -19,17 +19,22 @@ const BIG_LOWER = /\b(squat|deadlift|hip thrust|leg press|rdl|good morning)\b/i;
 
 export type LoadStep = { next: number | null; how: string };
 
-// the next load up from the current one, in kg
-export function nextLoad(name: string, equipment: string | null | undefined, currentKg: number): LoadStep {
-  const kind = weightKind(name, equipment);
+// the next load up from the current one, in kg. context is the plan's note
+// for the row: "one dumbbell" means the logged weight is that one bell.
+export function nextLoad(name: string, equipment: string | null | undefined, currentKg: number, context = ""): LoadStep {
+  const named = weightKind(name, equipment, context);
+  const kind = named === "db-pair" && /\bone dumbbell\b/i.test(context) ? "db-single" : named;
   if (kind === "db-single" || kind === "db-pair") {
     const per = kind === "db-pair" ? currentKg / 2 : currentKg;
     const up = DB_SIZES_KG.find((w) => w > per + 0.01);
     if (up == null) return { next: null, how: "the heaviest dumbbell on the rack" };
-    return { next: kind === "db-pair" ? up * 2 : up, how: `the next dumbbell${kind === "db-pair" ? "s" : ""}` };
+    return kind === "db-pair" ? { next: up * 2, how: `two ${up}s` } : { next: up, how: "the next dumbbell" };
   }
   if (equipment === "machine") return { next: null, how: "one pin heavier" };
-  if (equipment === "kettlebell") return { next: null, how: "the next bell" };
+  if (kind === "kettlebell") {
+    const up = KB_SIZES_KG.find((w) => w > currentKg + 0.01);
+    return up == null ? { next: null, how: "past the heaviest bell, so add reps" } : { next: up, how: "the next bell" };
+  }
   if (kind === "barbell" && BIG_LOWER.test(name)) return { next: currentKg + 5, how: "2.5 kg a side" };
   if (kind === "barbell") return { next: currentKg + 2.5, how: "1.25 kg a side" };
   if (equipment === "cable") return { next: currentKg + 2.5, how: "one notch on the stack" };
@@ -41,13 +46,15 @@ export type Verdict =
   | { kind: "stay"; aim: number; short: number }
   | { kind: "fill"; aim: number };
 
-// what this session should do, from the last one's working sets
+// what this session should do, from the last one's working sets. weights
+// in kg: the caller converts, because sets are stored in the base unit
 export function verdict(
   name: string,
   equipment: string | null | undefined,
   range: RepRange,
   prescribedSets: number,
   last: Array<{ weight: number | null; reps: number; side?: string | null }>,
+  context = "",
 ): Verdict | null {
   if (last.length === 0) return null;
   // sided rows log twice per set; judge by the weaker side
@@ -58,7 +65,7 @@ export function verdict(
   const w = Math.max(...weights);
   const top = last.every((s) => s.reps >= range.hi);
   if (top) {
-    const step = nextLoad(name, equipment, w);
+    const step = nextLoad(name, equipment, w, context);
     return { kind: "up", weight: step.next, how: step.how, aim: range.lo };
   }
   const short = last.filter((s) => s.reps < range.hi).length;

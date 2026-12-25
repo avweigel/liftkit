@@ -2897,11 +2897,12 @@ function sentence(text: string): string {
 // climb: five sets, reps rising from 2 to 6, then weight. the next
 // prescription is written to the plan when the workout is finished.
 function ClusterLine({ exercise, sets }: { exercise: Exercise; sets: SessionSet[] }) {
+  const base = useContext(BaseUnitContext);
   const targets = targetsOf(exercise.prescribed_sets, exercise.prescribed_reps);
   const logged = sets.filter((x) => !x.is_warmup).sort((a, b) => a.set_number - b.set_number).map((x) => x.reps);
   const preview = nextClusterTargets(targets, logged);
   const { reps, of } = clusterProgress(targets);
-  const weight = exercise.prescribed_weight ? ` with ${exercise.prescribed_weight} kg` : "";
+  const weight = exercise.prescribed_weight ? ` with ${formatWeight(convert(exercise.prescribed_weight, base, "kg"))} kg` : "";
   return (
     <div className="space-y-2 rounded-xl bg-(--surface-2) px-3 py-2.5 text-[13px]">
       <div className="flex items-baseline justify-between gap-3">
@@ -2934,16 +2935,20 @@ function ClusterLine({ exercise, sets }: { exercise: Exercise; sets: SessionSet[
 // set short: same weight, chase the top. no last time: find the weight
 // that lands you at the bottom of the range.
 function RangeLine({ exercise, showWithUnit }: { exercise: Exercise; showWithUnit: (w: number) => string }) {
+  const base = useContext(BaseUnitContext);
   const range = parseRange(exercise.prescribed_reps);
   if (!range || isBodyweight(exercise.name, exercise.equipment)) return null;
   const last = exercise.last_session?.sets ?? [];
-  const v = rangeVerdict(exercise.name, exercise.equipment, range, exercise.prescribed_sets, last);
+  const v = rangeVerdict(exercise.name, exercise.equipment, range, exercise.prescribed_sets,
+    last.map((s) => ({ ...s, weight: s.weight == null ? null : convert(s.weight, base, "kg") })),
+    planContext(exercise),
+  );
   const lastW = Math.max(0, ...last.map((s) => s.weight ?? 0));
   let text: string;
   let tone = "text-(--muted)";
   if (!v) text = `Find the weight that gives you ${range.lo} clean. When every set reaches ${range.hi}, the weight goes up.`;
   else if (v.kind === "up") {
-    text = `Every set hit ${range.hi} last time. Go up: ${v.weight != null ? showWithUnit(v.weight) : v.how}${v.weight != null ? ` (${v.how})` : ""}, aim for ${v.aim}.`;
+    text = `Every set hit ${range.hi} last time. Go up: ${v.weight != null ? showWithUnit(convert(v.weight, "kg", base)) : v.how}${v.weight != null ? ` (${v.how})` : ""}, aim for ${v.aim}.`;
     tone = "text-(--ok)";
   } else if (v.kind === "stay") text = `Stay at ${lastW > 0 ? showWithUnit(lastW) : "the same weight"}. ${v.short === 1 ? "One set" : `${v.short} sets`} short of ${range.hi} last time.`;
   else text = `Same weight, all ${exercise.prescribed_sets} sets this time. Every set at ${range.hi} earns the step up.`;

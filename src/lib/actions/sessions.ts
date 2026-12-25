@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { isCluster, nextClusterTargets, targetsOf } from "@/lib/program/clusters";
+import { convert, type Unit } from "@/lib/display/units-core";
 import { setInputSchema } from "@/lib/schemas/session";
 
 async function requireUser() {
@@ -178,8 +179,11 @@ function coerceIso(v: string | undefined): string | null {
 // the cluster lifts write their next prescription back to the plan when
 // the workout is finished, so the next session asks for what was earned
 async function advanceClusters(supabase: Awaited<ReturnType<typeof createClient>>, sessionId: string) {
-  const { data: session } = await supabase.from("workout_sessions").select("plan_day_id").eq("id", sessionId).maybeSingle();
+  const { data: session } = await supabase.from("workout_sessions").select("plan_day_id, user_id").eq("id", sessionId).maybeSingle();
   if (!session?.plan_day_id) return;
+  // plan weights are stored in the profile's unit, the step is in kg
+  const { data: profile } = await supabase.from("profiles").select("units").eq("id", session.user_id).maybeSingle();
+  const base: Unit = profile?.units === "kg" ? "kg" : "lb";
   const { data: rows } = await supabase
     .from("plan_day_exercises")
     .select("id, exercise_id, prescribed_sets, prescribed_reps, prescribed_weight, notes")
@@ -198,7 +202,7 @@ async function advanceClusters(supabase: Awaited<ReturnType<typeof createClient>
     const targets = targetsOf(row.prescribed_sets, row.prescribed_reps);
     const out = nextClusterTargets(targets, logged);
     if (out.kind === "hold") continue;
-    const weight = out.kind === "load" ? Number(row.prescribed_weight ?? 0) + out.addKg : row.prescribed_weight;
+    const weight = out.kind === "load" ? Number(row.prescribed_weight ?? 0) + convert(out.addKg, "kg", base) : row.prescribed_weight;
     await supabase
       .from("plan_day_exercises")
       .update({ prescribed_sets: out.targets.length, prescribed_reps: out.targets.join(", "), prescribed_weight: weight })
