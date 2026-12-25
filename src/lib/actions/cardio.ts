@@ -86,9 +86,9 @@ export async function saveHeartRate(input: z.input<typeof hrSchema>): Promise<st
     if (paceError) throw new Error(paceError.message);
     return `Easy all the way through, so your easy pace moves up to ${kmhOf(next)} km/h.`;
   }
-  if (log.machine === "runwalk" && log.avg_hr == null) {
+  if (log.machine === "runwalk" && log.session === "long" && log.avg_hr == null) {
     const line = easyEarnsAt(profile.maxHr);
-    return avgHr > line ? `Easy stays at ${kmhOf(profile.easyPaceS)} km/h. It moves up when a full run averages ${line} or less.` : "Saved.";
+    return avgHr > line ? `Easy stays at ${kmhOf(profile.easyPaceS)} km/h. It moves up when a full long run averages ${line} or less.` : "Saved.";
   }
   return "Saved.";
 }

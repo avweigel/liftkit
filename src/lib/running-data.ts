@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
-import { DEFAULT_RUN_PROFILE, longMinutesAt, sinceLastGap, type DayContext, type RunProfile, type SessionId } from "@/lib/program/running";
+import { DEFAULT_RUN_PROFILE, isLightWeek, ladderLevel, longMinutesAt, sinceLastGap, type DayContext, type RunProfile, type SessionId } from "@/lib/program/running";
 import { classifyDay, type DayProfile } from "@/lib/program/day-profile";
 import { addDays, localToday, nextWeekday, weekStart } from "@/lib/local-date";
 
@@ -27,20 +27,26 @@ export function sessionOf(log: Pick<CardioLog, "kind" | "session">): SessionId {
 // step up that session's ladder
 export const EARNED = "earned";
 
+// the ladders start here. older runs were built differently
+const LADDER_START = "2026-12-22";
+const LADDER_MACHINE: Record<SessionId, string> = { intervals: "run", strides: "run", easy: "runwalk", long: "runwalk", walk: "walk" };
+
 export async function loadRunProfile(userId: string): Promise<RunProfile> {
   const supabase = await createClient();
   const [{ data }, { data: logs }, longLevel, { data: test }] = await Promise.all([
     supabase
       .from("profiles")
-      .select("max_hr, easy_pace_s")
+      .select("max_hr, easy_pace_s, push_kmh")
       .eq("id", userId)
-      .maybeSingle<{ max_hr: number | null; easy_pace_s: number | null }>(),
+      .maybeSingle<{ max_hr: number | null; easy_pace_s: number | null; push_kmh: number | string | null }>(),
     supabase
       .from("cardio_logs")
-      .select("session, machine")
+      .select("session, machine, notes, logged_on")
       .eq("user_id", userId)
-      .eq("notes", EARNED)
-      .returns<Array<{ session: SessionId | null; machine: string | null }>>(),
+      .gte("logged_on", LADDER_START)
+      .order("logged_on", { ascending: true })
+      .order("created_at", { ascending: true })
+      .returns<Array<{ session: SessionId | null; machine: string | null; notes: string | null; logged_on: string }>>(),
     loadLongLevel(userId),
     supabase
       .from("cardio_logs")
@@ -51,7 +57,10 @@ export async function loadRunProfile(userId: string): Promise<RunProfile> {
       .limit(1)
       .maybeSingle<{ logged_on: string }>(),
   ]);
-  const earned = (id: SessionId) => (logs ?? []).filter((l) => l.session === id).length;
+  // only the standard version of each run is on its ladder: a bike day or a
+  // pyramid is neither a step up nor a miss
+  const earned = (id: SessionId) =>
+    ladderLevel((logs ?? []).filter((l) => l.session === id && l.machine === LADDER_MACHINE[id]).map((l) => ({ ...l, earned: l.notes === EARNED })));
   return {
     maxHr: data?.max_hr ?? DEFAULT_RUN_PROFILE.maxHr,
     easyPaceS: data?.easy_pace_s ?? DEFAULT_RUN_PROFILE.easyPaceS,
@@ -60,6 +69,8 @@ export async function loadRunProfile(userId: string): Promise<RunProfile> {
     easyLevel: earned("easy"),
     strideLevel: earned("strides"),
     longLevel,
+    pushKmh: data?.push_kmh == null ? null : Number(data.push_kmh),
+    light: isLightWeek(localToday().iso),
     lastTest: test?.logged_on ?? null,
   };
 }
@@ -69,16 +80,20 @@ async function loadLongLevel(userId: string): Promise<number> {
   const supabase = await createClient();
   const { data } = await supabase
     .from("cardio_logs")
-    .select("logged_on, notes")
+    .select("logged_on, machine, notes")
     .eq("user_id", userId)
     .eq("session", "long")
     .order("logged_on", { ascending: true })
-    .returns<Array<{ logged_on: string; notes: string | null }>>();
-  return sinceLastGap(data ?? [], localToday().iso).filter((r) => r.notes === EARNED).length;
+    .returns<Array<{ logged_on: string; machine: string | null; notes: string | null }>>();
+  return ladderLevel(
+    sinceLastGap(data ?? [], localToday().iso)
+      .filter((r) => r.machine === "runwalk" || r.machine === "test")
+      .map((r) => ({ ...r, earned: r.notes === EARNED })),
+  );
 }
 
 export async function loadLongMinutes(userId: string): Promise<number> {
-  return longMinutesAt(await loadLongLevel(userId));
+  return longMinutesAt(isLightWeek(localToday().iso) ? 0 : await loadLongLevel(userId));
 }
 
 // everything pickForToday needs, loaded on its own so pages other than

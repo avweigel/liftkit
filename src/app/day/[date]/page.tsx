@@ -13,7 +13,7 @@ import { DayExerciseList } from "@/app/dashboard";
 import { DoThisToday } from "./do-this-today";
 import { classifyDay } from "@/lib/program/day-profile";
 import { isOptionalRow } from "@/lib/set-code";
-import { buildSession, plannedMachine, SESSION_TITLES } from "@/lib/program/running";
+import { buildSession, isLightWeek, plannedMachine, SESSION_TITLES } from "@/lib/program/running";
 import { preferredCooldown } from "@/lib/program/cooldowns";
 import { defaultWarmup } from "@/lib/program/warmups";
 import { suggestedFlow } from "@/lib/program/mobility";
@@ -45,8 +45,9 @@ export default async function DayPage({ params }: Params) {
   const weekday = weekdayOf(date);
   const mondayIso = weekStart({ iso: date, weekday });
 
-  const [week, runProfile] = await Promise.all([loadWeek(supabase, user.id, mondayIso, today.iso), loadRunProfile(user.id)]);
+  const [week, baseRunProfile] = await Promise.all([loadWeek(supabase, user.id, mondayIso, today.iso), loadRunProfile(user.id)]);
   if (!week) redirect("/");
+  const runProfile = { ...baseRunProfile, light: isLightWeek(date) };
   const { planDays, coreDays, templates, resolve, liftDoneOn, coreDoneOn, runOn, railDays, longMinutes } = week;
 
   const eff = resolve(date, weekday);
