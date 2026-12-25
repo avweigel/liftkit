@@ -14,11 +14,12 @@ export type DayOverride = {
 
 export type PlanDayLite = { id: string; day_number: number; name: string | null };
 
-// which core day belongs to which weekday (1 = Monday). C carries the
-// hanging skill work on the pull day and friday, B the dragon flags, A
-// is the leg-light one for the day after squats, D is the short floor
-// set after the long run. sunday is the mobility session, no core.
-export const CORE_BY_WEEKDAY: Record<number, string | null> = { 1: "C", 2: "B", 3: "A", 4: "D", 5: "C", 6: "B", 7: null };
+// which core day belongs to which weekday (1 = Monday). monday holds the
+// longest lift and the intervals, so it gets the short one (D). C, the
+// longest, goes on thursday where there's no lift, and its dip bar work
+// loads the wrist only once a week. B has the dragon flags, A is the
+// leg-light one. sunday is the mobility session, no core.
+export const CORE_BY_WEEKDAY: Record<number, string | null> = { 1: "D", 2: "B", 3: "A", 4: "C", 5: "A", 6: "B", 7: null };
 
 export const RUN_IDS: SessionId[] = ["intervals", "strides", "easy", "long", "walk"];
 

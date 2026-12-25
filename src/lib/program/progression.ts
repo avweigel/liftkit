@@ -1,4 +1,4 @@
-import { DB_SIZES_KG, KB_SIZES_KG, weightKind } from "@/lib/display/weight-steps";
+import { DB_SIZES_KG, KB_SIZES_KG, snapWeight, weightKind } from "@/lib/display/weight-steps";
 
 // double progression for every loaded lift: a rep range, every set at the
 // top of it with nothing in hand, then the weight goes up one step and
@@ -40,9 +40,21 @@ export function nextLoad(name: string, equipment: string | null | undefined, cur
   return { next: currentKg + 2.5, how: "the smallest step" };
 }
 
+// weeks away cost some strength, so the first session back starts lighter
+// instead of picking up where the last one stopped
+const BREAK_DAYS = 21;
+const COMEBACK = 0.85;
+// the weight most of the work was done at. a session that ramped up has one
+// heavy top set, and that's not the number to repeat for every set
+function workingWeight(last: Array<{ weight: number | null }>): number {
+  const sorted = last.map((s) => s.weight ?? 0).sort((a, b) => a - b);
+  return sorted[Math.floor((sorted.length - 1) / 2)] ?? 0;
+}
+
 export type Verdict =
+  | { kind: "back"; weight: number; weeks: number; aim: number }
   | { kind: "up"; weight: number | null; how: string; aim: number }
-  | { kind: "stay"; aim: number; short: number }
+  | { kind: "stay"; aim: number; short: number; weight: number }
   | { kind: "fill"; aim: number };
 
 // what this session should do, from the last one's working sets. weights
@@ -54,8 +66,12 @@ export function verdict(
   prescribedSets: number,
   last: Array<{ weight: number | null; reps: number; side?: string | null }>,
   context = "",
+  daysSince = 0,
 ): Verdict | null {
   if (last.length === 0) return null;
+  const usual = workingWeight(last);
+  if (daysSince > BREAK_DAYS && usual > 0)
+    return { kind: "back", weight: snapWeight(weightKind(name, equipment, context), usual * COMEBACK, "kg"), weeks: Math.round(daysSince / 7), aim: range.lo };
   // sided rows log twice per set; judge by the weaker side
   const sides = range.perSide || last.some((s) => s.side);
   const need = sides ? prescribedSets * 2 : prescribedSets;
@@ -68,5 +84,5 @@ export function verdict(
     return { kind: "up", weight: step.next, how: step.how, aim: range.lo };
   }
   const short = last.filter((s) => s.reps < range.hi).length;
-  return { kind: "stay", aim: range.hi, short };
+  return { kind: "stay", aim: range.hi, short, weight: usual };
 }

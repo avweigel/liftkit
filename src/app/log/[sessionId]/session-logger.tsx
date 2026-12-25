@@ -2936,21 +2936,25 @@ function ClusterLine({ exercise, sets }: { exercise: Exercise; sets: SessionSet[
 // that lands you at the bottom of the range.
 function RangeLine({ exercise, showWithUnit }: { exercise: Exercise; showWithUnit: (w: number) => string }) {
   const base = useContext(BaseUnitContext);
+  const [openedAt] = useState(nowMs);
   const range = parseRange(exercise.prescribed_reps);
   if (!range || isBodyweight(exercise.name, exercise.equipment)) return null;
   const last = exercise.last_session?.sets ?? [];
   const v = rangeVerdict(exercise.name, exercise.equipment, range, exercise.prescribed_sets,
     last.map((s) => ({ ...s, weight: s.weight == null ? null : convert(s.weight, base, "kg") })),
     planContext(exercise),
+    exercise.last_session ? (openedAt - Date.parse(exercise.last_session.logged_at)) / 86_400_000 : 0,
   );
-  const lastW = Math.max(0, ...last.map((s) => s.weight ?? 0));
   let text: string;
   let tone = "text-(--muted)";
   if (!v) text = `Find the weight that gives you ${range.lo} clean. When every set reaches ${range.hi}, the weight goes up.`;
-  else if (v.kind === "up") {
+  else if (v.kind === "back") {
+    text = `${v.weeks} weeks since the last one. Start around ${showWithUnit(convert(v.weight, "kg", base))} and leave a couple of reps in the tank. It comes back fast.`;
+    tone = "text-(--accent)";
+  } else if (v.kind === "up") {
     text = `Every set hit ${range.hi} last time. Go up: ${v.weight != null ? showWithUnit(convert(v.weight, "kg", base)) : v.how}${v.weight != null ? ` (${v.how})` : ""}, aim for ${v.aim}.`;
     tone = "text-(--ok)";
-  } else if (v.kind === "stay") text = `Stay at ${lastW > 0 ? showWithUnit(lastW) : "the same weight"}. ${v.short === 1 ? "One set" : `${v.short} sets`} short of ${range.hi} last time.`;
+  } else if (v.kind === "stay") text = `Stay at ${v.weight > 0 ? showWithUnit(convert(v.weight, "kg", base)) : "the same weight"}. ${v.short === 1 ? "One set" : `${v.short} sets`} short of ${range.hi} last time.`;
   else text = `Same weight, all ${exercise.prescribed_sets} sets this time. Every set at ${range.hi} earns the step up.`;
   return <p className={`text-[13px] font-semibold ${tone}`}>{text}</p>;
 }
