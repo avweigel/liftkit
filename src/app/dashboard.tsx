@@ -210,6 +210,7 @@ export async function Dashboard({ userId }: Props) {
     hardYesterday: hardOn(yesterday) || metconOn(yesterday),
     hardToday: hardOn(local.iso),
     plan: runPlan,
+    chosen: !!overrides.get(local.iso)?.run && overrides.get(local.iso)?.run !== "none",
   });
   const [longMinutes, baseRunProfile] = await Promise.all([loadLongMinutes(userId), loadRunProfile(userId)]);
   const runProfile = { ...baseRunProfile, legsToday: !!todayProfile?.heavyLegs };

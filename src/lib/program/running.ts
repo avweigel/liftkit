@@ -76,7 +76,9 @@ export const MACHINE_NAMES: Record<Machine, string> = {
 // its point is time on your feet.
 export const MACHINES_FOR: Record<SessionId, Machine[]> = {
   intervals: ["run", "runwalk", "creep", "pyramid", "ratio52", "hills", "fartlek", "bike", "row", "outside"],
-  long: ["run", "runwalk", "negsplit", "outside"],
+  // run/walk leads: it is the version she looks forward to, and it always
+  // reaches 5 km
+  long: ["runwalk", "run", "negsplit", "outside"],
   strides: ["run", "outside"],
   easy: ["run", "runwalk", "ratio21", "ratio61", "elliptical", "bike", "row", "stairs", "outside"],
   walk: ["walk", "stairs", "outside"],
@@ -177,6 +179,15 @@ export function formatPace(secondsPerKm: number, m: Measurement): string {
 // absorb the build. tops out at 55: the long run shares a morning with
 // core and a stretch, and the gym closes the window at 6:10.
 export const MAX_LONG_MINUTES = 55;
+// weeks away undo some of it, so after a gap the build starts over at 45
+export const LONG_GAP_DAYS = 21;
+export function sinceLastGap<T extends { logged_on: string }>(logs: T[], todayIso: string): T[] {
+  const days = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / 86_400_000;
+  let from = 0;
+  for (let i = 1; i < logs.length; i++) if (days(logs[i - 1].logged_on, logs[i].logged_on) > LONG_GAP_DAYS) from = i;
+  const last = logs[logs.length - 1];
+  return !last || days(last.logged_on, todayIso) > LONG_GAP_DAYS ? [] : logs.slice(from);
+}
 export function nextLongMinutes(previous: number[]): number {
   const n = previous.length;
   if (n === 0) return 45;
@@ -521,8 +532,10 @@ export function buildSession(
     // every run a notch quicker: from a bit under easy pace to a push at
     // the end. the walks keep it honest, the ladder gives you something
     // to chase. the top of the ladder is about the goal easy pace.
-    const ramp = (i: number) => r1(easyKmh * (0.92 + (0.26 * i) / Math.max(1, rounds - 1)));
-    const pushFrom = () => rounds - 2;
+    // the long one stays easy to the end: it's there for the easy minutes
+    const climb = id === "long" ? 0.16 : 0.26;
+    const ramp = (i: number) => r1(easyKmh * (0.92 + (climb * i) / Math.max(1, rounds - 1)));
+    const pushFrom = () => (id === "long" ? rounds : rounds - 2);
     const walkStep = (minutes: number): Step => ({
       label: "4.5 km/h",
       sub: `Walk it off. ${hr("easy")}`,
@@ -572,16 +585,16 @@ export function buildSession(
       title: id === "long" ? `Long run/walk, ${total} min` : "Run/walk ladder",
       minutes: total,
       goal: id === "long" ? "Aerobic engine" : "Aerobic base",
-      plain: `3 min walk, then ${rounds} rounds of 3 min running and 1 min walking. Each run a notch quicker, ${low} to ${high} km/h, with the last two as a push. About ${r1(sessionKm(steps))} km.`,
+      plain: `3 min walk, then ${rounds} rounds of 3 min running and 1 min walking. Each run a notch quicker, ${low} to ${high} km/h${id === "long" ? ", easy the whole way" : ", with the last two as a push"}. About ${r1(sessionKm(steps))} km.`,
       why:
         id === "long"
-          ? "Same time on your feet as the long run, with walk breaks so the effort stays easy. The speed ladder means the finish is a real push."
+          ? "The run that does the most for your easy pace: lots of easy minutes, with walk breaks to keep them easy. It grows 5 min at a time and never stops short of 5 km."
           : "Walk breaks keep easy running easy, and the ladder gives each run a target. The last two runs are at the pace you're working toward.",
       steps,
       outside: [
         `3 min walk, then ${rounds} rounds of run 3 min, walk 1 min.`,
-        `Start the runs slower than ${easyPace} and make each one a little quicker. Heart rate under ${z.easy[1]} until the last two runs.`,
-        `Last two runs: a push, around ${steadyPace}, HR ${z.steady[0]} to ${z.steady[1]}.`,
+        `Start the runs slower than ${easyPace} and make each one a little quicker. Heart rate under ${z.easy[1]}${id === "long" ? " the whole way" : " until the last two runs"}.`,
+        ...(id === "long" ? [] : [`Last two runs: a push, around ${steadyPace}, HR ${z.steady[0]} to ${z.steady[1]}.`]),
       ],
     };
   }
@@ -706,6 +719,8 @@ export function buildSession(
 // ---------- which session suits today ----------
 
 export type DayContext = {
+  // today's run was chosen by hand, not by the plan
+  chosen?: boolean;
   today: DayProfile | null;
   tomorrow: DayProfile | null;
   // 1 = monday ... 7 = sunday
@@ -747,10 +762,10 @@ export function fitFor(id: SessionId, ctx: DayContext): Fit {
   }
 
   if (id === "long") {
-    if (metconToday || legsToday) return { ok: false, note: "Your legs worked hard this morning. Save the long run for a fresh day.", machine: "run" };
-    if (legsTomorrow) return { ok: false, note: `Tomorrow is ${legWord(tomorrow!)}. A long run today costs you there.`, machine: "run" };
+    if (metconToday || legsToday) return { ok: false, note: "Your legs worked hard this morning. Save the long run for a fresh day.", machine: "runwalk" };
+    if (legsTomorrow) return { ok: false, note: `Tomorrow is ${legWord(tomorrow!)}. A long run today costs you there.`, machine: "runwalk" };
     const weekend = ctx.weekday >= 6;
-    return { ok: true, note: weekend ? "A free weekend day is made for it." : "Fits today if you have the time.", machine: "run" };
+    return { ok: true, note: weekend ? "A free weekend day is made for it." : "Fits today if you have the time.", machine: "runwalk" };
   }
 
   if (id === "strides" || id === "easy") {
@@ -790,6 +805,11 @@ export function pickForToday(
 
   // on a day with no run planned the walk leads, unless there's a missed
   // run that fits. a metcon morning was the day's hard work either way.
+  // a run you picked by hand for today is the run, whatever the notes say
+  if (ctx.chosen && planned) {
+    const fit = { ...fitFor(planned, ctx), ok: true, note: "Your pick for today." };
+    return { pick: planned, fit, options: [{ id: planned, fit }, ...options.filter((o) => o.id !== planned)] };
+  }
   const first = options.find((o) => o.fit.ok && o.id !== "walk");
   const pick: SessionId =
     planned === "walk" || ctx.today?.kind === "metcon" ? "walk" : first && (planned || missed.includes(first.id)) ? first.id : "walk";

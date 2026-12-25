@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
-import { DEFAULT_RUN_PROFILE, nextLongMinutes, type DayContext, type RunProfile, type SessionId } from "@/lib/program/running";
+import { DEFAULT_RUN_PROFILE, nextLongMinutes, sinceLastGap, type DayContext, type RunProfile, type SessionId } from "@/lib/program/running";
 import { classifyDay, type DayProfile } from "@/lib/program/day-profile";
 import { addDays, localToday, nextWeekday, weekStart } from "@/lib/local-date";
 
@@ -54,12 +54,12 @@ export async function loadLongMinutes(userId: string): Promise<number> {
   const supabase = await createClient();
   const { data } = await supabase
     .from("cardio_logs")
-    .select("minutes")
+    .select("minutes, logged_on")
     .eq("user_id", userId)
     .eq("session", "long")
     .order("logged_on", { ascending: true })
-    .returns<Array<{ minutes: number | null }>>();
-  return nextLongMinutes((data ?? []).map((r) => r.minutes ?? 0).filter((m) => m > 0));
+    .returns<Array<{ minutes: number | null; logged_on: string }>>();
+  return nextLongMinutes(sinceLastGap(data ?? [], localToday().iso).map((r) => r.minutes ?? 0).filter((m) => m > 0));
 }
 
 // everything pickForToday needs, loaded on its own so pages other than
