@@ -59,8 +59,8 @@ export async function loadRunProfile(userId: string): Promise<RunProfile> {
   ]);
   // only the standard version of each run is on its ladder: a bike day or a
   // pyramid is neither a step up nor a miss
-  const earned = (id: SessionId) =>
-    ladderLevel((logs ?? []).filter((l) => l.session === id && l.machine === LADDER_MACHINE[id]).map((l) => ({ ...l, earned: l.notes === EARNED })));
+  const earned = (id: SessionId, machine = LADDER_MACHINE[id]) =>
+    ladderLevel((logs ?? []).filter((l) => l.session === id && l.machine === machine).map((l) => ({ ...l, earned: l.notes === EARNED })));
   return {
     maxHr: data?.max_hr ?? DEFAULT_RUN_PROFILE.maxHr,
     easyPaceS: data?.easy_pace_s ?? DEFAULT_RUN_PROFILE.easyPaceS,
@@ -68,6 +68,7 @@ export async function loadRunProfile(userId: string): Promise<RunProfile> {
     walkLevel: earned("walk"),
     easyLevel: earned("easy"),
     strideLevel: earned("strides"),
+    hillLevel: earned("strides", "hillsprint"),
     longLevel,
     pushKmh: data?.push_kmh == null ? null : Number(data.push_kmh),
     light: isLightWeek(localToday().iso),

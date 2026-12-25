@@ -2,7 +2,7 @@ import type { createClient } from "@/lib/supabase/server";
 import { addDays, localToday } from "@/lib/local-date";
 import { formatDayLabel } from "@/lib/display/format-day";
 import { resolveDay, type DayOverride } from "@/lib/program/effective";
-import { SHORT_TITLES } from "@/lib/program/running";
+import { plannedShortTitle } from "@/lib/program/running";
 import { loadLongMinutes, sessionOf, type CardioLog } from "@/lib/running-data";
 import type { PlanDay } from "@/app/dashboard";
 import type { RailDay } from "@/app/week-rail";
@@ -96,7 +96,7 @@ export async function loadWeek(supabase: Supabase, userId: string, mondayIso: st
       iso,
       weekday: d,
       lift: eff.lift ? formatDayLabel(eff.lift.day_number, eff.lift.name).name : null,
-      run: eff.run ? SHORT_TITLES[eff.run] : null,
+      run: eff.run ? plannedShortTitle(eff.run, iso) : null,
       core: eff.core ? (eff.core.name ?? "Core").replace(/^core\s+/i, "") : null,
       changed: eff.changed,
       liftDone: liftDoneOn(iso),

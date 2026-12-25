@@ -19,9 +19,7 @@ import {
   plannedMachine,
   pickForToday,
   SESSION_TITLES,
-  SHORT_TITLES,
-  type SessionId,
-} from "@/lib/program/running";
+  type SessionId, plannedShortTitle, plannedTitle } from "@/lib/program/running";
 import { loadLongMinutes, loadRunProfile, sessionOf, type CardioLog } from "@/lib/running-data";
 import { EveningMobility, type MobilityStatus } from "./evening-mobility";
 import { suggestedFlow } from "@/lib/program/mobility";
@@ -269,6 +267,8 @@ export async function Dashboard({ userId }: Props) {
   // the morning as a list, in your order, with where each piece goes
   const testFit = running.options.find((o) => o.id === "long")?.fit;
   if (testFit?.machine === "runwalk") testFit.machine = plannedMachine("long", runProfile.lastTest, local.iso);
+  const strideFit = running.options.find((o) => o.id === "strides")?.fit;
+  if (strideFit?.machine === "run") strideFit.machine = plannedMachine("strides", null, local.iso);
   const cardioFit = running.options.find((o) => o.id === running.pick)?.fit;
   const cardioSession = cardioFit
     ? buildSession(running.pick, cardioFit.machine, runProfile, { longMinutes, measurement: "metric" })
@@ -300,6 +300,7 @@ export async function Dashboard({ userId }: Props) {
               ? "moved"
               : "missed";
     return {
+      iso,
       weekday: d,
       planned,
       plannedMinutes: planned ? plannedMinutes(planned, iso) : null,
@@ -328,7 +329,7 @@ export async function Dashboard({ userId }: Props) {
       iso,
       weekday: d,
       lift: eff.lift ? formatDayLabel(eff.lift.day_number, eff.lift.name).name : null,
-      run: eff.run ? SHORT_TITLES[eff.run] : null,
+      run: eff.run ? plannedShortTitle(eff.run, iso) : null,
       core: eff.core ? (eff.core.name ?? "Core").replace(/^core\s+/i, "").split(",")[0] : null,
       changed: eff.changed,
       liftDone: liftDoneOn(iso),
@@ -353,7 +354,7 @@ export async function Dashboard({ userId }: Props) {
       : routine("cardio") === "skipped"
         ? "Not today"
         : cardioSession
-          ? `${SESSION_TITLES[running.pick]}, ${cardioSession.minutes} min`
+          ? `${cardioFit?.machine === "hillsprint" ? cardioSession.title : SESSION_TITLES[running.pick]}, ${cardioSession.minutes} min`
           : "Rest";
   // the "if you have time" rows stay out of the estimate: the default
   // morning is the short one
@@ -513,14 +514,14 @@ export async function Dashboard({ userId }: Props) {
           minutes={morningMinutes}
           todayDay={todayDay}
           todaySession={todaySession}
-          title={ownWorkout ? "Your own workout" : todayDay ? formatDayLabel(todayDay.day_number, todayDay.name).name : effToday.run ? `${SESSION_TITLES[effToday.run]} day` : "Rest day"}
+          title={ownWorkout ? "Your own workout" : todayDay ? formatDayLabel(todayDay.day_number, todayDay.name).name : effToday.run ? `${plannedTitle(effToday.run, local.iso)} day` : "Rest day"}
           changed={effToday.changed}
           order={savedOrder}
           date={local.iso}
           swaps={swapOptions}
           tomorrow={[
             tomorrowDay ? formatDayLabel(tomorrowDay.day_number, tomorrowDay.name).name : null,
-            tomorrowRun?.planned ? `${SESSION_TITLES[tomorrowRun.planned]}${tomorrowRun.plannedMinutes ? ` ${tomorrowRun.plannedMinutes} min` : ""}` : null,
+            tomorrowRun?.planned ? `${plannedTitle(tomorrowRun.planned, tomorrowIso)}${tomorrowRun.plannedMinutes ? ` ${tomorrowRun.plannedMinutes} min` : ""}` : null,
             effTomorrow.core ? (effTomorrow.core.name ?? "Core").split(",")[0] : null,
           ]
             .filter(Boolean)
@@ -770,10 +771,10 @@ function TomorrowCard({
   weekday: number;
 }) {
   const label = day ? formatDayLabel(day.day_number, day.name) : null;
-  const title = label ? label.name : run?.planned ? `${SESSION_TITLES[run.planned]} day` : "Rest day";
+  const title = label ? label.name : run?.planned ? `${plannedTitle(run.planned, iso)} day` : "Rest day";
   const pieces: Array<{ name: string; line: string }> = [];
   if (day) pieces.push({ name: "Lift", line: `${label!.name}, ${previewItems(day).length} exercises` });
-  if (run?.planned) pieces.push({ name: "Run", line: `${SESSION_TITLES[run.planned]}${run.plannedMinutes ? `, ${run.plannedMinutes} min` : ""}${day ? ", after the lift" : ""}` });
+  if (run?.planned) pieces.push({ name: "Run", line: `${plannedTitle(run.planned, iso)}${run.plannedMinutes ? `, ${run.plannedMinutes} min` : ""}${day ? ", after the lift" : ""}` });
   if (core) pieces.push({ name: "Core", line: core.name });
   pieces.push({ name: "Evening", line: `${suggestedFlow(weekday).name}, optional` });
   return (
@@ -880,6 +881,7 @@ function StepMark({ state }: { state: StepState }) {
 }
 
 type WeekCardioDay = {
+  iso: string;
   weekday: number;
   planned: SessionId | null;
   plannedMinutes: number | null;
@@ -907,9 +909,9 @@ function WeekCardio({ days }: { days: WeekCardioDay[] }) {
         <ul className="grid grid-cols-7 gap-1">
           {days.map((d) => {
             const title = d.logged
-              ? SHORT_TITLES[d.logged.session]
+              ? plannedShortTitle(d.logged.session, d.iso)
               : d.planned
-                ? SHORT_TITLES[d.planned]
+                ? plannedShortTitle(d.planned, d.iso)
                 : "";
             const detail = d.logged
               ? d.logged.km != null

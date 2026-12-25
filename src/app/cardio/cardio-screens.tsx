@@ -188,13 +188,15 @@ export function CardioRun({
   };
 
   const [beltNumber, beltUnit] = belt == null ? ["", ""] : showSpeed(belt).split(" ");
+  // the slope matters as much as the speed, so it sits right under it
+  const slope = current?.label.match(/(\d+)%/)?.[1];
   const minutesDone = Math.max(1, Math.round(elapsedS / 60));
   const controls: RunControls = {
     speed:
       hasRunSteps && belt != null
         ? {
             shown: beltNumber,
-            unit: beltUnit,
+            unit: slope ? `${beltUnit} at ${slope}%` : beltUnit,
             stepText: "0.1",
             planText: offset === 0 ? "" : `${showOffset} from plan`,
             onSlower: () => nudge(-stepKmh),

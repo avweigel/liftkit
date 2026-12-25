@@ -14,6 +14,7 @@ export type Machine =
   | "pyramid"
   | "ratio21"
   | "test"
+  | "hillsprint"
   | "ratio61"
   | "ratio52"
   | "hills"
@@ -27,12 +28,12 @@ export type Machine =
   | "outside";
 
 // the formats that run on a treadmill by speed
-export const TREADMILL: Machine[] = ["run", "runwalk", "creep", "pyramid", "ratio21", "ratio61", "ratio52", "hills", "fartlek", "negsplit", "test"];
+export const TREADMILL: Machine[] = ["run", "runwalk", "creep", "pyramid", "ratio21", "ratio61", "ratio52", "hills", "fartlek", "negsplit", "test", "hillsprint"];
 export const isTreadmill = (m: Machine) => TREADMILL.includes(m);
 
 // intervalLevel is how many interval sessions were finished at the set
 // speed: each one moves the ladder below up a step
-export type RunProfile = { maxHr: number; easyPaceS: number; intervalLevel?: number; walkLevel?: number; longLevel?: number; easyLevel?: number; strideLevel?: number; lastTest?: string | null; pushKmh?: number | null; light?: boolean; legsToday?: boolean };
+export type RunProfile = { maxHr: number; easyPaceS: number; intervalLevel?: number; walkLevel?: number; longLevel?: number; easyLevel?: number; strideLevel?: number; hillLevel?: number; lastTest?: string | null; pushKmh?: number | null; light?: boolean; legsToday?: boolean };
 export const DEFAULT_RUN_PROFILE: RunProfile = { maxHr: 190, easyPaceS: 466 };
 export const GOAL_EASY_PACE_S = 373;
 
@@ -60,6 +61,7 @@ export const MACHINE_NAMES: Record<Machine, string> = {
   creep: "Creeping ladder",
   pyramid: "Pyramid",
   test: "Repeat test",
+  hillsprint: "Hill sprints",
   ratio21: "2:1 run/walk",
   ratio61: "6:1 run/walk",
   ratio52: "2 min repeats",
@@ -81,7 +83,7 @@ export const MACHINES_FOR: Record<SessionId, Machine[]> = {
   // run/walk leads: it is the version she looks forward to, and it always
   // reaches 5 km
   long: ["runwalk", "test", "run", "negsplit", "outside"],
-  strides: ["run", "outside"],
+  strides: ["run", "hillsprint", "outside"],
   easy: ["runwalk", "run", "ratio21", "ratio61", "elliptical", "bike", "row", "stairs", "outside"],
   walk: ["walk", "stairs", "outside"],
 };
@@ -128,8 +130,12 @@ export function nextTestFrom(lastTest: string): string {
 // the machine a planned run is done as. the first long run once six weeks
 // are up is the test. the long run's own ladder waits a week for it.
 export function plannedMachine(id: SessionId, lastTest: string | null | undefined, iso: string): Machine {
+  if (id === "strides" && isHillWeek(iso)) return "hillsprint";
   return id === "long" && lastTest && iso >= nextTestFrom(lastTest) ? "test" : MACHINES_FOR[id][0];
 }
+// what a planned run is called on that date
+export const plannedTitle = (id: SessionId, iso: string) => (id === "strides" && isHillWeek(iso) ? MACHINE_NAMES.hillsprint : SESSION_TITLES[id]);
+export const plannedShortTitle = (id: SessionId, iso: string) => (id === "strides" && isHillWeek(iso) ? "Hills" : SHORT_TITLES[id]);
 
 // an easy run/walk averaging this or less was easy all the way through:
 // the average sits about 15 beats under the peaks at the end of each run
@@ -191,9 +197,16 @@ export function intervalRung(easyPaceS: number, level: number, pushKmh?: number 
 // on top. nothing moves up or down in it.
 const LIGHT_FROM = "2026-12-28";
 const LIGHT_EVERY = 4;
+const planWeek = (iso: string) => Math.floor((Date.parse(iso) - Date.parse(LIGHT_FROM)) / (7 * 86_400_000));
 export function isLightWeek(iso: string): boolean {
-  const week = Math.floor((Date.parse(iso) - Date.parse(LIGHT_FROM)) / (7 * 86_400_000));
+  const week = planWeek(iso);
   return week >= 0 && week % LIGHT_EVERY === LIGHT_EVERY - 1;
+}
+// wednesdays take turns: hill sprints, then flat strides. two in a row of
+// the same would wear the same tissue, and the light week lands on flat
+export function isHillWeek(iso: string): boolean {
+  const week = planWeek(iso);
+  return week >= 0 && week % 2 === 0;
 }
 const LIGHT_WHY = "Lighter week on purpose. This is when the last three weeks turn into fitness. You keep your step, and next week carries on from there.";
 const LIGHT_INTERVALS = { reps: 5, work: 60, rest: 90 };
@@ -226,7 +239,7 @@ export function ladderLevel(logs: Array<{ logged_on: string; machine: string | n
 const CLEAN_TOLERANCE_KM = 0.1;
 export function finishedAsPlanned(id: SessionId, machine: Machine, minutes: number | null, km: number | null, profile: RunProfile): boolean {
   const byTime = (id === "walk" && machine === "walk") || ((id === "long" || id === "easy") && machine === "runwalk");
-  const byDistance = (id === "intervals" || id === "strides") && machine === "run";
+  const byDistance = ((id === "intervals" || id === "strides") && machine === "run") || machine === "hillsprint";
   if ((!byTime && !byDistance) || profile.light) return false;
   const plan = buildSession(id, machine, profile, { longMinutes: 45, measurement: "metric" });
   // the easy ones are earned by time: slowing down to keep heart rate low
@@ -246,6 +259,21 @@ export function strideRung(easyPaceS: number, level: number, pushKmh?: number | 
   const now = at(level);
   const then = at(level + 1);
   return { ...now, next: then.kmh > now.kmh ? `the quick parts go to ${then.kmh} km/h and back to ${then.seconds} s` : `the quick parts are ${then.seconds} s` };
+}
+
+// hill sprints: one more each time to 8, then faster and back to 6. the
+// slope gives the effort of a flat sprint at a speed the legs can handle
+const HILL_REPS = [6, 7, 8];
+const HILL_INCLINE = 6;
+const HILL_STEP_KMH = 0.4;
+export function hillRung(easyPaceS: number, level: number, pushKmh?: number | null) {
+  const at = (l: number) => ({
+    reps: HILL_REPS[l % HILL_REPS.length],
+    kmh: Math.round((speedsFor(easyPaceS, pushKmh).hard * 0.9 + Math.floor(l / HILL_REPS.length) * HILL_STEP_KMH) * 10) / 10,
+  });
+  const now = at(level);
+  const then = at(level + 1);
+  return { ...now, next: then.kmh > now.kmh ? `they go to ${then.kmh} km/h and back to ${then.reps}` : `you get ${then.reps}` };
 }
 
 // the hill walk climbs the same way: 1% steeper each time, then after
@@ -681,6 +709,33 @@ export function buildSession(
         `Last 10 min steady, around ${steadyPace}, HR ${z.steady[0]} to ${z.steady[1]}.`,
         "Flat or rolling route. Bring water if it's over an hour.",
       ],
+    };
+  }
+
+  if (id === "strides" && machine === "hillsprint") {
+    // 25 min. the slope is set once, during a walk, and stays up for the
+    // walks between: a belt can't tilt up and down every half minute
+    const { reps: full, kmh, next } = hillRung(profile.easyPaceS, profile.hillLevel ?? 0, profile.pushKmh);
+    const reps = profile.light ? LIGHT_STRIDES : full;
+    const slope = `, ${HILL_INCLINE}%`;
+    const uphillWalk = (minutes: number, sub: string): Step => ({ label: `${WALK_KMH} km/h${slope}`, sub, seconds: minutes * 60, level: 3 });
+    const steps: Step[] = [step("warm", 5), uphillWalk(1, "Set the incline to 6% and leave it there")];
+    for (let i = 0; i < reps; i++) {
+      steps.push({ label: `${kmh} km/h${slope}`, sub: `Sprint ${i + 1} of ${reps}. Strong and tall, short quick steps`, seconds: 30, level: 9 });
+      steps.push(uphillWalk(1.5, "Walk it all the way off"));
+    }
+    const flat = 25 - 6 - reps * 2 - 2;
+    steps.push(step("easy", flat), step("cool", 2));
+    return {
+      id,
+      machine,
+      title: "Hill sprints",
+      minutes: 25,
+      goal: "Leg power, speed",
+      plain: `5 min easy, then set the incline to ${HILL_INCLINE}% and leave it. ${reps} sprints of 30 s at ${kmh} km/h with 1.5 min walking between. Back to flat for ${flat + 2} min easy.`,
+      why: profile.light ? LIGHT_WHY : `Strength for running: more power in every step, with less pounding than sprinting flat. The long walks are part of it, each sprint should be as good as the first. Finish it as set and next time ${next}.`,
+      steps,
+      outside: [`${reps} x 30 s strong uphill, walk back down between.`],
     };
   }
 

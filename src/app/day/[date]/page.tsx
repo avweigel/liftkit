@@ -13,7 +13,7 @@ import { DayExerciseList } from "@/app/dashboard";
 import { DoThisToday } from "./do-this-today";
 import { classifyDay } from "@/lib/program/day-profile";
 import { isOptionalRow } from "@/lib/set-code";
-import { buildSession, isLightWeek, plannedMachine, SESSION_TITLES } from "@/lib/program/running";
+import { buildSession, isLightWeek, plannedMachine, SESSION_TITLES, plannedTitle } from "@/lib/program/running";
 import { preferredCooldown } from "@/lib/program/cooldowns";
 import { defaultWarmup } from "@/lib/program/warmups";
 import { suggestedFlow } from "@/lib/program/mobility";
@@ -60,7 +60,7 @@ export default async function DayPage({ params }: Params) {
   const liftDone = liftDoneOn(date);
   const coreDone = coreDoneOn(date);
   const past = date < today.iso;
-  const title = lift ? formatDayLabel(lift.day_number, lift.name).name : eff.run ? `${SESSION_TITLES[eff.run]} day` : "Rest day";
+  const title = lift ? formatDayLabel(lift.day_number, lift.name).name : eff.run ? `${plannedTitle(eff.run, date)} day` : "Rest day";
   const dateLine = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`));
 
   const swaps: SwapOptions = {

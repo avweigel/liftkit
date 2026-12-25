@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { addDays, localToday, weekStart } from "@/lib/local-date";
 import { PageHeader } from "@/components/page-header";
 import { loadWeek } from "@/lib/week-data";
-import { SESSION_TITLES } from "@/lib/program/running";
+import { plannedTitle } from "@/lib/program/running";
 import { suggestedFlow } from "@/lib/program/mobility";
 import { formatDayLabel } from "@/lib/display/format-day";
 
@@ -68,10 +68,10 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
                     <div className={`num text-[26px] leading-none ${d.today ? "text-(--accent)" : ""}`}>{Number(d.iso.slice(8, 10))}</div>
                   </div>
                   <div className="min-w-0 flex-1 space-y-1">
-                    <div className="display truncate text-[20px]">{eff.lift ? formatDayLabel(eff.lift.day_number, eff.lift.name).name : eff.run ? `${SESSION_TITLES[eff.run]} day` : "Rest"}</div>
+                    <div className="display truncate text-[20px]">{eff.lift ? formatDayLabel(eff.lift.day_number, eff.lift.name).name : eff.run ? `${plannedTitle(eff.run, d.iso)} day` : "Rest"}</div>
                     <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[13px] text-(--muted)">
                       {eff.lift && <Piece done={d.liftDone} label="Lift" />}
-                      {eff.run && <Piece done={d.runDone} label={ran ? `${SESSION_TITLES[eff.run]}${ran.km ? `, ${Number(ran.km).toFixed(1)} km` : ""}` : SESSION_TITLES[eff.run]} />}
+                      {eff.run && <Piece done={d.runDone} label={ran ? `${plannedTitle(eff.run, d.iso)}${ran.km ? `, ${Number(ran.km).toFixed(1)} km` : ""}` : plannedTitle(eff.run, d.iso)} />}
                       {eff.core && <Piece done={d.coreDone} label={(eff.core.name ?? "Core").split(",")[0]} />}
                       <span className="text-(--faint)">Evening: {suggestedFlow(d.weekday).name.toLowerCase()}</span>
                     </div>
