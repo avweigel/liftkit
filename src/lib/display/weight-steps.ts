@@ -18,9 +18,9 @@ export const DB_SIZES_KG: number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16,
 
 // her gym's bells
 export const KB_SIZES_KG: number[] = [8, 12, 16, 20, 24, 28, 32];
-// filed under kettlebell, but done with a plate or something light, so the
-// bell sizes don't apply
-const NOT_A_BELL = /\b(march|hold)\b/i;
+// mat and core moves done holding one light dumbbell, whatever equipment
+// the exercise is filed under
+const ONE_LIGHT_DUMBBELL = /\b(dead bug|reach-through|russian twist|front hold march|cossack squat|jefferson curl)\b/i;
 
 const PAIR_TOTALS_KG = DB_SIZES_KG.map((w) => w * 2);
 
@@ -35,11 +35,12 @@ export function weightKind(
   ) {
     return "barbell";
   }
+  if (ONE_LIGHT_DUMBBELL.test(name)) return "db-single";
   const conv = weightConvention(name, equipment, context);
   if (conv?.equipment === "dumbbell") {
     return conv.mode === "total" ? "db-pair" : "db-single";
   }
-  if (conv?.equipment === "kettlebell" && !NOT_A_BELL.test(name)) return "kettlebell";
+  if (conv?.equipment === "kettlebell") return "kettlebell";
   return "other";
 }
 

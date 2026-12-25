@@ -29,6 +29,18 @@ export function weightConvention(
     };
   }
 
+  // one bell for the whole body: a pullover, a goblet hold, an RDL with a
+  // single dumbbell. the logged weight is that bell, not half a pair.
+  if (eq === "dumbbell" && (ONE_BELL_NAME.test(name) || ONE_BELL_CONTEXT.test(context))) {
+    return {
+      equipment: eq,
+      mode: "single",
+      hint: "one dumbbell",
+      summary: "enter the weight of the one dumbbell you're holding.",
+      perSide: (w) => w,
+    };
+  }
+
   if (eq === "dumbbell") {
     return {
       equipment: eq,
@@ -60,6 +72,8 @@ function normalizeEquipment(
   return "other";
 }
 
+const ONE_BELL_NAME = /\b(pullover|wood\s?chop|one[\s-]arm|goblet)\b/i;
+const ONE_BELL_CONTEXT = /\bone dumbbell\b|\bdumbbell in the (left|right) hand\b/i;
 const SINGLE_ARM_CONTEXT = /\b(single|one)[\s-]?arm\b|\/\s*(side|arm)\b|\bper (side|arm)\b|\bleft then right\b|\bl then r\b/i;
 
 function isLegMove(name: string): boolean {

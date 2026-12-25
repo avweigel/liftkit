@@ -22,8 +22,7 @@ export type LoadStep = { next: number | null; how: string };
 // the next load up from the current one, in kg. context is the plan's note
 // for the row: "one dumbbell" means the logged weight is that one bell.
 export function nextLoad(name: string, equipment: string | null | undefined, currentKg: number, context = ""): LoadStep {
-  const named = weightKind(name, equipment, context);
-  const kind = named === "db-pair" && /\bone dumbbell\b/i.test(context) ? "db-single" : named;
+  const kind = weightKind(name, equipment, context);
   if (kind === "db-single" || kind === "db-pair") {
     const per = kind === "db-pair" ? currentKg / 2 : currentKg;
     const up = DB_SIZES_KG.find((w) => w > per + 0.01);
