@@ -399,7 +399,7 @@ export function CardioTimer({
         stepIndex={stepIndex}
         stepLeft={clock(steps.length > 0 ? stepEndsIn : remaining)}
         totalLeft={clock(remaining)}
-        fractionDone={elapsed / totalMs}
+        stepFraction={1 - stepFraction}
         flashing={flashing}
         nextLabel={next ? localize(next.label) : null}
         onPause={pause}

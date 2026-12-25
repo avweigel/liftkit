@@ -313,3 +313,11 @@ select {
   display: inline-block;
   animation: timer-final 1s ease-in-out infinite;
 }
+
+/* mid-run: only the run screen exists, so nothing peeks out around it */
+body[data-running] {
+  visibility: hidden;
+}
+body[data-running] .run-screen {
+  visibility: visible;
+}

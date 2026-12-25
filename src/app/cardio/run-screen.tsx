@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import type { CardioStep } from "../log/[sessionId]/cardio-timer";
 
 // what the page knows about the run: speeds, distance, how to end it
@@ -26,7 +26,8 @@ type Props = RunControls & {
   stepIndex: number;
   stepLeft: string;
   totalLeft: string;
-  fractionDone: number;
+  // how far into the current step, 0 to 1
+  stepFraction: number;
   flashing: boolean;
   nextLabel: string | null;
   onPause: () => void;
@@ -42,18 +43,23 @@ export function RunScreen(p: Props) {
   useEffect(() => {
     const before = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    // safari shows a strip of the page under its own toolbar, so the page
+    // behind is hidden, not just covered
+    document.body.dataset.running = "1";
     return () => {
       document.body.style.overflow = before;
+      delete document.body.dataset.running;
     };
   }, []);
 
   const step = p.steps[p.stepIndex];
-  const shell = "fixed inset-0 z-50 flex touch-manipulation select-none flex-col gap-3 px-4";
+  const shell = "run-screen fixed inset-0 z-50 flex touch-manipulation select-none flex-col gap-3 px-4";
   const pad = { paddingTop: "max(env(safe-area-inset-top), 1rem)", paddingBottom: "max(env(safe-area-inset-bottom), 1rem)" };
 
   if (!p.running) {
     return (
       <div role="dialog" aria-label="Run paused" className={`${shell} overflow-y-auto bg-(--background)`} style={pad}>
+        <RunMap steps={p.steps} stepIndex={p.stepIndex} stepFraction={p.stepFraction} />
         <div className="flex flex-1 flex-col justify-center gap-2 text-center">
           <h2 className="display text-[40px] leading-none">Paused</h2>
           <p className="text-[17px] text-(--muted)">
@@ -84,9 +90,7 @@ export function RunScreen(p: Props) {
       className={`${shell} transition-colors duration-200 ${p.flashing ? "bg-(--accent) text-(--accent-contrast)" : "bg-(--background)"}`}
       style={pad}
     >
-      <div className={`h-2 overflow-hidden rounded-full ${p.flashing ? "bg-current/25" : "bg-(--surface-2)"}`}>
-        <div className={`h-full rounded-full ${p.flashing ? "bg-current" : "bg-(--accent)"}`} style={{ width: `${p.fractionDone * 100}%` }} />
-      </div>
+      <RunMap steps={p.steps} stepIndex={p.stepIndex} stepFraction={p.stepFraction} inverted={p.flashing} />
       <div className="flex items-baseline justify-between text-[17px] font-semibold">
         <span>{p.totalLeft} left</span>
         {p.distance && <span>{p.distance}</span>}
@@ -124,9 +128,76 @@ export function RunScreen(p: Props) {
   );
 }
 
-function SpeedButton({ label, sign, amount, onTap }: { label: string; sign: string; amount: string; onTap: () => void }) {
+// the whole run as a skyline: wide is long, tall is fast. behind you is
+// filled, the one you're in fills as you go, the rest is still to come.
+function RunMap({ steps, stepIndex, stepFraction, inverted = false }: { steps: CardioStep[]; stepIndex: number; stepFraction: number; inverted?: boolean }) {
+  if (steps.length === 0) return null;
+  // the number on the label is the speed (or the incline on a hill walk).
+  // stretched between slowest and fastest so a small climb still shows
+  const values = steps.map((st) => parseFloat(st.label) || st.level || 0);
+  const min = Math.min(...values);
+  const span = Math.max(...values) - min || 1;
   return (
-    <button type="button" onClick={onTap} className="btn btn-secondary flex h-full flex-col items-center justify-center gap-0" style={{ borderRadius: 28 }} aria-label={`${label} by ${amount}`}>
+    <div className="flex h-20 shrink-0 items-end gap-[3px]" aria-hidden>
+      {steps.map((st, i) => {
+        const now = i === stepIndex;
+        const fill = i < stepIndex ? 1 : now ? stepFraction : 0;
+        const track = inverted ? "bg-current/25" : now ? "bg-(--accent-line)" : "bg-(--border)";
+        return (
+          <div key={i} className="flex h-full basis-0 flex-col justify-end gap-1" style={{ flexGrow: st.seconds }}>
+            <div className={`relative overflow-hidden rounded-[4px] ${track}`} style={{ height: `${22 + ((values[i] - min) / span) * 66}%` }}>
+              <div className={`absolute inset-y-0 left-0 ${inverted ? "bg-current" : "bg-(--accent)"}`} style={{ width: `${fill * 100}%` }} />
+            </div>
+            <div className={`h-1 rounded-full ${now ? (inverted ? "bg-current" : "bg-(--foreground)") : ""}`} />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// a tap is 0.1, like the treadmill. holding it down keeps going.
+function SpeedButton({ label, sign, amount, onTap }: { label: string; sign: string; amount: string; onTap: () => void }) {
+  const latest = useRef(onTap);
+  useEffect(() => {
+    latest.current = onTap;
+  }, [onTap]);
+  const wait = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const repeat = useRef<ReturnType<typeof setInterval> | null>(null);
+  const held = useRef(false);
+  const stop = () => {
+    if (wait.current) clearTimeout(wait.current);
+    if (repeat.current) clearInterval(repeat.current);
+    wait.current = null;
+    repeat.current = null;
+  };
+  useEffect(() => stop, []);
+  const press = () => {
+    stop();
+    held.current = false;
+    wait.current = setTimeout(() => {
+      held.current = true;
+      latest.current();
+      repeat.current = setInterval(() => latest.current(), 180);
+    }, 450);
+  };
+  return (
+    <button
+      type="button"
+      onPointerDown={press}
+      onPointerUp={stop}
+      onPointerCancel={stop}
+      onPointerLeave={stop}
+      onContextMenu={(e) => e.preventDefault()}
+      onClick={() => {
+        // the end of a hold also arrives as a click: it already counted
+        if (!held.current) latest.current();
+        held.current = false;
+      }}
+      className="btn btn-secondary flex h-full flex-col items-center justify-center gap-0 [-webkit-touch-callout:none]"
+      style={{ borderRadius: 28 }}
+      aria-label={`${label} by ${amount}`}
+    >
       <span className="text-[72px] font-semibold leading-[0.8]">{sign}</span>
       <span className="mt-3 text-[19px] font-semibold">{amount}</span>
     </button>

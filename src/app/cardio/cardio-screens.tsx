@@ -163,8 +163,8 @@ export function CardioRun({
   const kmSoFar = kmAfter(session.steps, elapsedS, changes);
   // the rest of the run at the offset that holds now
   const kmTotal = kmAfter(session.steps, total, changes);
-  // big steps on purpose: one tap mid-run should be enough to feel
-  const stepKmh = metric ? 0.5 : 0.48;
+  // one press of the treadmill's own button. holding it down repeats
+  const stepKmh = metric ? 0.1 : 0.16;
   const showKm = (km: number) => (metric ? `${km.toFixed(1)} km` : `${(km * 0.621371).toFixed(1)} mi`);
   const showSpeed = (kmh: number) => (metric ? `${kmh.toFixed(1)} km/h` : `${(kmh * 0.621371).toFixed(1)} mph`);
   const showOffset = `${offset > 0 ? "+" : "−"}${showSpeed(Math.abs(offset))}`;
@@ -195,7 +195,7 @@ export function CardioRun({
         ? {
             shown: beltNumber,
             unit: beltUnit,
-            stepText: metric ? "0.5" : "0.3",
+            stepText: "0.1",
             planText: offset === 0 ? "" : `${showOffset} from plan`,
             onSlower: () => nudge(-stepKmh),
             onFaster: () => nudge(stepKmh),
