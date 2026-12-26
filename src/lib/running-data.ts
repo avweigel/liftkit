@@ -66,7 +66,6 @@ export async function loadRunProfile(userId: string): Promise<RunProfile> {
     easyPaceS: data?.easy_pace_s ?? DEFAULT_RUN_PROFILE.easyPaceS,
     intervalLevel: earned("intervals"),
     walkLevel: earned("walk"),
-    easyLevel: earned("easy"),
     strideLevel: earned("strides"),
     hillLevel: earned("strides", "hillsprint"),
     longLevel,

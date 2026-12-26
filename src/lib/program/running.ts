@@ -33,7 +33,7 @@ export const isTreadmill = (m: Machine) => TREADMILL.includes(m);
 
 // intervalLevel is how many interval sessions were finished at the set
 // speed: each one moves the ladder below up a step
-export type RunProfile = { maxHr: number; easyPaceS: number; intervalLevel?: number; walkLevel?: number; longLevel?: number; easyLevel?: number; strideLevel?: number; hillLevel?: number; lastTest?: string | null; pushKmh?: number | null; light?: boolean; legsToday?: boolean };
+export type RunProfile = { maxHr: number; easyPaceS: number; intervalLevel?: number; walkLevel?: number; longLevel?: number; strideLevel?: number; hillLevel?: number; lastTest?: string | null; pushKmh?: number | null; light?: boolean; legsToday?: boolean };
 export const DEFAULT_RUN_PROFILE: RunProfile = { maxHr: 190, easyPaceS: 466 };
 export const GOAL_EASY_PACE_S = 373;
 
@@ -313,15 +313,17 @@ export const LONG_LADDER = [
   { run: 4, rounds: 10 },
   { run: 5, rounds: 8 },
 ];
-// sunday starts short and earns a round a week until it's a 5k too
-const EASY_FIRST_ROUNDS = 6;
-const EASY_MAX_ROUNDS = 11;
+// sunday is a 5k from the start: a shorter one feels like it doesn't count,
+// and a run she looks forward to is a run that happens. shorter only in
+// the light week.
+const EASY_ROUNDS = 11;
+const EASY_LIGHT_ROUNDS = 6;
 const rungMinutes = (r: { run: number; rounds: number }) => 3 + r.run * r.rounds + (r.rounds - 1);
 export function longRung(level: number) {
   return LONG_LADDER[Math.min(Math.max(0, level), LONG_LADDER.length - 1)];
 }
-export function easyRung(level: number) {
-  return { run: 3, rounds: Math.min(EASY_FIRST_ROUNDS + Math.max(0, level), EASY_MAX_ROUNDS) };
+export function easyRung(light = false) {
+  return { run: 3, rounds: light ? EASY_LIGHT_ROUNDS : EASY_ROUNDS };
 }
 export const longMinutesAt = (level: number) => rungMinutes(longRung(level));
 
@@ -663,8 +665,8 @@ export function buildSession(
   // the walks keep the heart rate down, the climb gives you something to chase
   if (id === "long" ? machine === "runwalk" || machine === "test" : id === "easy" && machine === "runwalk") {
     const test = machine === "test";
-    const level = profile.light ? 0 : ((id === "long" ? profile.longLevel : profile.easyLevel) ?? 0);
-    const at = id === "long" ? longRung : easyRung;
+    const level = profile.light || id === "easy" ? 0 : (profile.longLevel ?? 0);
+    const at = id === "long" ? longRung : () => easyRung(profile.light);
     const { run, rounds } = test ? { run: 3, rounds: TEST_ROUNDS } : at(level);
     const next = at(level + 1);
     const base = test ? 3600 / TEST_EASY_PACE_S : easyKmh;
@@ -678,7 +680,7 @@ export function buildSession(
     const total = rungMinutes({ run, rounds });
     const nextUp =
       next.run === run && next.rounds === rounds
-        ? "You're at the top: from here your easy pace is what goes up."
+        ? "The time stays the same from here. Your easy pace is what goes up."
         : next.run > run
           ? `Finish it and next time the runs go from ${run} to ${next.run} min.`
           : `Finish it and next time you get one more round, ${rungMinutes(next)} min.`;
@@ -693,7 +695,7 @@ export function buildSession(
         ? "The exact run you did on 25 December, every six weeks. Keep the speeds as they are and compare the average heart rate. Lower means a stronger heart and lungs."
         : profile.light
           ? LIGHT_WHY
-          : `${id === "long" ? "The run that does the most for your easy pace." : "More easy minutes for your easy pace, building up to a second 5k in the week."} Slow down if heart rate passes ${z.easy[1]}, that still counts. ${nextUp}`,
+          : `${id === "long" ? "The run that does the most for your easy pace." : "Your second 5k of the week, and more easy minutes for your easy pace."} Slow down if heart rate passes ${z.easy[1]}, that still counts. ${nextUp}`,
       steps,
       outside: [
         `3 min walk, then ${rounds} rounds of run ${run} min, walk 1 min.`,
