@@ -1,4 +1,4 @@
-import { DB_SIZES_KG, KB_SIZES_KG, snapWeight, weightKind } from "@/lib/display/weight-steps";
+import { DB_SIZES_KG, KB_SIZES_KG, LEG_PRESS_KG, snapWeight, weightKind } from "@/lib/display/weight-steps";
 
 // double progression for every loaded lift: a rep range, every set at the
 // top of it with nothing in hand, then the weight goes up one step and
@@ -28,6 +28,10 @@ export function nextLoad(name: string, equipment: string | null | undefined, cur
     const up = DB_SIZES_KG.find((w) => w > per + 0.01);
     if (up == null) return { next: null, how: "the heaviest dumbbell on the rack" };
     return kind === "db-pair" ? { next: up * 2, how: `two ${up}s` } : { next: up, how: "the next dumbbell" };
+  }
+  if (kind === "leg-press") {
+    const up = LEG_PRESS_KG.find((w) => w > currentKg + 0.5);
+    return up == null ? { next: null, how: "past the bottom of the stack, so add reps" } : { next: up, how: "one pin heavier" };
   }
   if (equipment === "machine") return { next: null, how: "one pin heavier" };
   if (kind === "kettlebell") {

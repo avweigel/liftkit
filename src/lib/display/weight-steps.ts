@@ -1,7 +1,7 @@
 import { weightConvention } from "@/lib/display/weight-convention";
 import type { Unit } from "@/lib/display/units-core";
 
-export type WeightKind = "barbell" | "db-pair" | "db-single" | "kettlebell" | "other";
+export type WeightKind = "barbell" | "db-pair" | "db-single" | "kettlebell" | "leg-press" | "other";
 
 // dumbbell racks go 5, 8, 10, 12, then every 5 lb. 8s and 12s are the only
 // sizes that don't land on a multiple of 5.
@@ -18,6 +18,10 @@ export const DB_SIZES_KG: number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16,
 
 // her gym's bells
 export const KB_SIZES_KG: number[] = [8, 12, 16, 20, 24, 28, 32];
+// the pin stack on her gym's seated leg press. calf presses use it too
+export const LEG_PRESS_KG: number[] = [9, 18, 27, 36, 46, 55, 64, 73, 82, 91, 100, 109, 118, 127, 136, 146, 155, 164, 173, 182];
+const ON_LEG_PRESS = /\bseated leg press\b|\bcalf press on leg press\b/i;
+
 // mat and core moves done holding one light dumbbell, whatever equipment
 // the exercise is filed under
 const ONE_LIGHT_DUMBBELL = /\b(dead bug|reach-through|russian twist|front hold march|cossack squat|jefferson curl)\b/i;
@@ -36,6 +40,7 @@ export function weightKind(
     return "barbell";
   }
   if (ONE_LIGHT_DUMBBELL.test(name)) return "db-single";
+  if (ON_LEG_PRESS.test(name)) return "leg-press";
   const conv = weightConvention(name, equipment, context);
   if (conv?.equipment === "dumbbell") {
     return conv.mode === "total" ? "db-pair" : "db-single";
@@ -48,6 +53,7 @@ function ladder(kind: WeightKind, unit: Unit): number[] | null {
   if (kind === "db-pair") return unit === "kg" ? PAIR_TOTALS_KG : PAIR_TOTALS;
   if (kind === "db-single") return unit === "kg" ? DB_SIZES_KG : DB_SIZES;
   if (kind === "kettlebell" && unit === "kg") return KB_SIZES_KG;
+  if (kind === "leg-press" && unit === "kg") return LEG_PRESS_KG;
   return null;
 }
 
@@ -90,7 +96,7 @@ export function stepWeight(
     return dir === 1 ? l[0] : null;
   }
   if (dir === 1) {
-    return l.find((w) => w > current) ?? (kind === "kettlebell" ? current : current + 10);
+    return l.find((w) => w > current) ?? (kind === "kettlebell" || kind === "leg-press" ? current : current + 10);
   }
   const lower = [...l].reverse().find((w) => w < current);
   return lower ?? null;
