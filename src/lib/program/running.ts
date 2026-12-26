@@ -123,12 +123,15 @@ export function zonesFor(maxHr: number): Zones {
 // allowed to change, so a lower number can only mean a fitter heart.
 const TEST_EASY_PACE_S = 466;
 const TEST_ROUNDS = 11;
-const TEST_EVERY_DAYS = 41;
+// the thursday of a block's last week, the first one after the last test
 export function nextTestFrom(lastTest: string): string {
-  return new Date(Date.parse(lastTest) + TEST_EVERY_DAYS * 86_400_000).toISOString().slice(0, 10);
+  const thursday = (week: number) => new Date(Date.parse(BLOCKS_FROM) + (week * 7 + 3) * 86_400_000).toISOString().slice(0, 10);
+  let week = BLOCK_WEEKS - 1;
+  while (thursday(week) <= lastTest) week += BLOCK_WEEKS;
+  return thursday(week);
 }
-// the machine a planned run is done as. the first long run once six weeks
-// are up is the test. the long run's own ladder waits a week for it.
+// the machine a planned run is done as. the last long run of a
+// block is the test. the long run's own ladder waits a week for it.
 export function plannedMachine(id: SessionId, lastTest: string | null | undefined, iso: string): Machine {
   if (id === "strides" && isHillWeek(iso)) return "hillsprint";
   return id === "long" && lastTest && iso >= nextTestFrom(lastTest) ? "test" : MACHINES_FOR[id][0];
@@ -195,18 +198,19 @@ export function intervalRung(easyPaceS: number, level: number, pushKmh?: number 
 // she trains in six week blocks and then switches things up. the switch
 // week is the lighter one: new work is tiring enough on its own. nothing
 // moves up or down in it. the repeat test lands in the last week of a block.
-const LIGHT_FROM = "2026-12-28";
+// the monday block 1 began
+const BLOCKS_FROM = "2026-12-21";
 const BLOCK_WEEKS = 6;
-const planWeek = (iso: string) => Math.floor((Date.parse(iso) - Date.parse(LIGHT_FROM)) / (7 * 86_400_000));
+const planWeek = (iso: string) => Math.floor((Date.parse(iso) - Date.parse(BLOCKS_FROM)) / (7 * 86_400_000));
 export function isLightWeek(iso: string): boolean {
   const week = planWeek(iso);
   return week > 0 && week % BLOCK_WEEKS === 0;
 }
 // wednesdays take turns: hill sprints, then flat strides. two in a row of
-// the same would wear the same tissue
+// the same would wear the same tissue, and the lighter week lands on flat
 export function isHillWeek(iso: string): boolean {
   const week = planWeek(iso);
-  return week >= 0 && week % 2 === 0;
+  return week >= 0 && week % 2 === 1;
 }
 const LIGHT_WHY = "Lighter week on purpose, the first of a new block. This is when the last six weeks turn into fitness. You keep your step, and next week carries on from there.";
 const LIGHT_INTERVALS = { reps: 5, work: 60, rest: 90 };
