@@ -233,9 +233,11 @@ export async function Dashboard({ userId }: Props) {
   // "no run today" was chosen by hand: nothing missed gets offered either
   const runOff = overrides.get(local.iso)?.run === "none";
   const runToday = runPlanned || cardioTonight.length > 0;
+  // a walk after the lift still gets the lift day's longer stretch
+  const ranOrWillRun = (runPlanned && effToday.run !== "walk") || cardioTonight.some((c) => c.session !== "walk");
   const gymDay = liftingDay || runPlanned;
   const dayKind = todayProfile?.kind ?? "other";
-  const cooldownPick = gymDay ? preferredCooldown(dayKind, runToday) : null;
+  const cooldownPick = gymDay ? preferredCooldown(dayKind, ranOrWillRun) : null;
   const warmupPick = defaultWarmup(dayKind).open;
 
   // the day line: the first step not done after the last one you did is
@@ -367,7 +369,7 @@ export async function Dashboard({ userId }: Props) {
   const warmupMinutes = Math.round((warmupPick.seconds ?? 480) / 60);
   const coreMinutes = /short|after the run/i.test(core?.suggested.name ?? "") ? 10 : 15;
   const sessionHref = todaySession ? `/log/${todaySession.id}` : null;
-  type MorningStep = { key: string; title: string; line: string; state: StepState; href: string | null; minutes: number; action: RowAction };
+  type MorningStep = { key: string; title: string; line: string; state: StepState; href: string | null; minutes: number; optional?: boolean; action: RowAction };
   const stepFor = (key: string): MorningStep | null => {
     if (key === "warmup")
       return gymDay
@@ -426,8 +428,19 @@ export async function Dashboard({ userId }: Props) {
           }
         : null;
     if (key === "cardio")
+      // no run today: the row keeps its place between the lift and core and
+      // offers the walk. it's never the next step and adds no minutes
       return !runToday && (running.pick === "walk" || runOff)
-        ? null
+        ? {
+            key,
+            title: "No run",
+            line: `Optional hill walk, ${buildSession("walk", "walk", runProfile, { longMinutes, measurement: "metric" }).minutes} min`,
+            state: "later",
+            href: null,
+            minutes: 0,
+            optional: true,
+            action: { primary: { label: "Walk", href: "/cardio?session=walk&machine=walk" }, swap: "cardio" },
+          }
         : {
         key,
         title: cardioTonight.length > 0 ? (cardioTonight[0].session === "walk" ? "Walk" : "Run") : running.pick === "walk" ? "Walk" : "Run",
@@ -452,7 +465,7 @@ export async function Dashboard({ userId }: Props) {
   const nowKey = nowStep?.key ?? null;
   // the one button: whatever comes next
   const cta: { label: string; href?: string; startDayId?: string; done?: boolean } = !nowStep
-    ? { label: morningSteps.length === 0 ? "Nothing planned, enjoy it" : "Done for today", done: true }
+    ? { label: morningSteps.every((st) => st.optional) ? "Nothing planned, enjoy it" : "Done for today", done: true }
     : nowStep.key === "warmup" || nowStep.key === "workout"
       ? todaySession
         ? { label: "Continue the workout", href: `/log/${todaySession.id}` }
@@ -603,7 +616,7 @@ export function MorningCard({
   order,
   date,
 }: {
-  steps: Array<{ key: string; title: string; line: string; state: StepState; href: string | null; minutes: number; action?: RowAction }>;
+  steps: Array<{ key: string; title: string; line: string; state: StepState; href: string | null; minutes: number; optional?: boolean; action?: RowAction }>;
   cta: { label: string; href?: string; startDayId?: string; done?: boolean };
   minutes: number;
   todayDay: PlanDay | null;
@@ -635,7 +648,7 @@ export function MorningCard({
           {swaps && <DayChange options={swaps} />}
         </div>
 
-        <MorningRibbon steps={steps} />
+        <MorningRibbon steps={steps.filter((st) => !st.optional)} />
 
         <ul className="divide-y divide-(--border)">
           {steps.map((st) => {
@@ -643,7 +656,7 @@ export function MorningCard({
               <>
                 <StepMark state={st.state} />
                 <span className="min-w-0 flex-1">
-                  <span className={`block text-[16px] font-semibold leading-tight ${st.state === "done" ? "text-(--muted)" : ""}`}>{st.title}</span>
+                  <span className={`block text-[16px] font-semibold leading-tight ${st.state === "done" || st.optional ? "text-(--muted)" : ""}`}>{st.title}</span>
                   <span className="block truncate text-[14px] text-(--muted)">{st.line}</span>
                 </span>
                 {st.minutes > 0 && st.state !== "done" && (
@@ -675,21 +688,6 @@ export function MorningCard({
                 </span>
               </div>
               <DaySwaps kind="workout" options={swaps} />
-            </li>
-          )}
-          {swaps && !steps.some((st) => st.key === "cardio") && (
-            <li className="flex items-center gap-1">
-              <div className="flex min-h-[52px] min-w-0 flex-1 items-center gap-3 py-2">
-                <StepMark state="later" />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[16px] font-semibold leading-tight text-(--muted)">No run</span>
-                  <span className="block text-[14px] text-(--muted)">Hill walk intervals, 25 min</span>
-                </span>
-              </div>
-              <Link href="/cardio?session=walk&machine=walk" className="btn btn-secondary btn-sm shrink-0">
-                Walk
-              </Link>
-              <DaySwaps kind="cardio" options={swaps} />
             </li>
           )}
           {swaps && !steps.some((st) => st.key === "core") && (

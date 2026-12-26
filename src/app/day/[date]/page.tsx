@@ -154,7 +154,7 @@ export default async function DayPage({ params }: Params) {
             })}
             {row({
               name: eff.run ? "Run" : "No run",
-              line: ran ? `${SESSION_TITLES[sessionOf(ran)]} logged${ran.km ? `, ${Number(ran.km).toFixed(1)} km` : ""}` : runSession ? `${runSession.title}, ${runSession.minutes} min` : "",
+              line: ran ? `${SESSION_TITLES[sessionOf(ran)]} logged${ran.km ? `, ${Number(ran.km).toFixed(1)} km` : ""}` : runSession ? `${runSession.title}, ${runSession.minutes} min` : past ? "" : "Optional hill walk, 25 min",
               done: !!ran,
               swap: "cardio",
               href: eff.run && !ran ? `/cardio?session=${eff.run}&machine=${plannedMachine(eff.run, runProfile.lastTest, date)}` : undefined,
