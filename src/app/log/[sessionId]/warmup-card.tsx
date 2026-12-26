@@ -116,7 +116,7 @@ export default function WarmupCard({
               onPick={swap}
             />
           </ul>
-          <p className="text-[13px] text-(--muted)">Then ramp sets on the first lift: two light sets of five before the work sets.</p>
+          <p className="text-[13px] text-(--muted)">Then build up on the first lift: a few light sets before the work sets.</p>
           <PainScore context="handstand" label="Handstand pain today" />
           {!isDefault && (
             <button

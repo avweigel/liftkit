@@ -14,8 +14,8 @@ import {
   saveExtrasAsNewPhase,
   saveExtrasToCurrentPhase,
 } from "@/lib/actions/session-extras";
-import { groupIntoSupersets, parseSetCode } from "@/lib/set-code";
-import { formatRxReps, repTargetForSet, repsFitTarget } from "@/lib/display/reps";
+import { groupIntoSupersets, parseSetCode, startWeightsKg } from "@/lib/set-code";
+import { formatRxReps, formatSetsReps, heavyShape, repTargetForSet, repsFitTarget } from "@/lib/display/reps";
 import { weightConvention } from "@/lib/display/weight-convention";
 import {
   snapWeight,
@@ -60,7 +60,7 @@ const SwapContext = createContext<{
 const SessionIdContext = createContext<string>("");
 import { howTo } from "@/lib/program/how-to";
 import { clusterProgress, describeTargets, isCluster, nextClusterTargets, STEP_KG, targetsOf, TOP_REPS } from "@/lib/program/clusters";
-import { parseRange, verdict as rangeVerdict } from "@/lib/program/progression";
+import { heavyPlan, parseRange, type HeavyPlan, verdict as rangeVerdict } from "@/lib/program/progression";
 import { isOptionalRow } from "@/lib/set-code";
 import { saveSetup } from "@/lib/actions/setups";
 
@@ -1234,7 +1234,7 @@ function ExerciseHeader({
         {reps && (
         <span className="chip">
           <span className="num text-[14px] text-(--foreground)">
-            {exercise.prescribed_sets} × {reps}
+            {formatSetsReps(exercise.prescribed_sets, exercise.prescribed_reps)}
           </span>
           {exercise.prescribed_weight != null && (
             <span className="num text-[14px] text-(--foreground)">
@@ -1300,6 +1300,7 @@ function ExerciseHeader({
       {/palm rule/i.test(cleanNotes) && <PainScore context="handstand" label="Handstand pain this morning" />}
       {isCluster(exercise.notes) && <ClusterLine exercise={exercise} sets={sets} />}
       {!isCluster(exercise.notes) && <RangeLine exercise={exercise} showWithUnit={showWithUnit} />}
+      <HeavyLine exercise={exercise} showWithUnit={showWithUnit} />
       {exercise.last_session && (
         <p className="text-[13px] text-(--muted)">
           {exercise.last_swap ? `Last time you did ${exercise.name}` : "Last time"}, {relativeDays(exercise.last_session.logged_at)}:{" "}
@@ -1386,10 +1387,31 @@ function SetList({
     return exercise.last_session?.sets.find((s) => s.set_number === want) ?? null;
   };
 
+  const [openedAt] = useState(nowMs);
+  const heavy = useMemo(() => heavyFor(exercise, base, openedAt), [exercise, base, openedAt]);
+  const shape = heavyShape(exercise.prescribed_reps);
+  // a logged warm-up takes a set number, and the heavy set is the first
+  // working one, not whatever is numbered 1
+  const targetFor = (n: number) =>
+    repTargetForSet(
+      exercise.prescribed_reps,
+      shape ? n - sets.filter((s) => s.is_warmup && s.set_number < n).length : roundFor(n),
+    );
+
   const suggestedForSet = (
     n: number,
   ): { weight: number | null; reps: number | null; weightKnown: boolean } => {
-    const target = repTargetForSet(exercise.prescribed_reps, roundFor(n));
+    const target = targetFor(n);
+    if (heavy && shape) {
+      const working = sets.filter((s) => !s.is_warmup && s.set_number < n).sort((a, b) => a.set_number - b.set_number);
+      if (target.text === String(shape.top)) {
+        return { weight: convert(heavy.top.weight, "kg", base), reps: shape.top, weightKnown: true };
+      }
+      // today's own back-off sets lead once there is one
+      const prev = working.slice(1).at(-1);
+      if (prev?.weight != null) return { weight: prev.weight, reps: prev.reps, weightKnown: true };
+      return { weight: convert(heavy.back.weight, "kg", base), reps: target.value, weightKnown: true };
+    }
     // your right side starts from what your left side just did
     const leftSide =
       sided && n % 2 === 0
@@ -1690,7 +1712,7 @@ function SetList({
           );
         }
         const suggest = suggestedForSet(r.n);
-        const target = repTargetForSet(exercise.prescribed_reps, roundFor(r.n));
+        const target = targetFor(r.n);
         return (
           <li key={r.n} id={`set-${exercise.exercise_id}-${r.n}`} className={`scroll-mt-32 ${gap}`}>
             <QuickLogRow
@@ -2957,6 +2979,59 @@ function RangeLine({ exercise, showWithUnit }: { exercise: Exercise; showWithUni
   } else if (v.kind === "stay") text = `Stay at ${v.weight > 0 ? showWithUnit(convert(v.weight, "kg", base)) : "the same weight"}. ${v.short === 1 ? "One set" : `${v.short} sets`} short of ${range.hi} last time.`;
   else text = `Same weight, all ${exercise.prescribed_sets} sets this time. Every set at ${range.hi} earns the step up.`;
   return <p className={`text-[13px] font-semibold ${tone}`}>{text}</p>;
+}
+
+function heavyFor(exercise: Exercise, base: Unit, now: number): HeavyPlan | null {
+  const shape = heavyShape(exercise.prescribed_reps);
+  if (!shape || exercise.swapped_from) return null;
+  const last = exercise.last_session;
+  return heavyPlan(
+    exercise.name,
+    exercise.equipment,
+    shape,
+    [...(last?.sets ?? [])]
+      .sort((a, b) => a.set_number - b.set_number)
+      .map((s) => ({ reps: s.reps, weight: s.weight == null ? null : convert(s.weight, base, "kg") })),
+    startWeightsKg(exercise.notes),
+    last ? (now - Date.parse(last.logged_at)) / 86_400_000 : 0,
+    planContext(exercise),
+  );
+}
+
+// the heavy set and the back-off sets are two jobs, so each says its own
+// weight and what last time earned
+function HeavyLine({ exercise, showWithUnit }: { exercise: Exercise; showWithUnit: (w: number) => string }) {
+  const base = useContext(BaseUnitContext);
+  const [openedAt] = useState(nowMs);
+  const shape = heavyShape(exercise.prescribed_reps);
+  const plan = heavyFor(exercise, base, openedAt);
+  if (!shape || !plan) return null;
+  const kg = (w: number) => showWithUnit(convert(w, "kg", base));
+  const why = { start: "Starting weight", up: "Up from last time", stay: "Same as last time", back: "Lighter after the break" };
+  const hi = shape.back.split("-")[1];
+  const rows = [
+    { label: "Build up", main: plan.buildUp.map((b) => `${kg(b.weight)} × ${b.reps}`).join(", "), sub: "Not logged" },
+    { label: "Heavy", main: `${kg(plan.top.weight)} × ${shape.top}`, sub: why[plan.top.why], up: plan.top.why === "up" },
+    { label: "Then", main: `${kg(plan.back.weight)}, ${shape.backSets} × ${shape.back}`, sub: why[plan.back.why], up: plan.back.why === "up" },
+  ];
+  return (
+    <div className="space-y-2 rounded-xl bg-(--surface-2) px-3 py-2.5">
+      <dl className="space-y-1.5">
+        {rows.map((r) => (
+          <div key={r.label} className="grid grid-cols-[64px_1fr] gap-x-2">
+            <dt className="text-[13px] leading-[22px] text-(--muted)">{r.label}</dt>
+            <dd>
+              <span className="num text-[15px] font-semibold">{r.main}</span>
+              <span className={`block text-[13px] ${r.up ? "font-semibold text-(--ok)" : "text-(--muted)"}`}>{r.sub}</span>
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <p className="text-[13px] text-(--muted)">
+        The heavy set should leave one or two reps in you. Get all {shape.top} and it goes up next time. The lighter sets go up when all {shape.backSets} reach {hi}.
+      </p>
+    </div>
+  );
 }
 
 // the block that only happens on a morning with time to spare. off by

@@ -43,6 +43,20 @@ export function formatRxReps(prescribed: string): string {
   return targets.join(" / ");
 }
 
+// "3, 4-5, 4-5, 4-5" is one heavy set, then back-off sets at one range
+export function heavyShape(prescribed: string): { top: number; back: string; backSets: number } | null {
+  const [first, ...rest] = parseRepTargets(prescribed);
+  if (rest.length < 2 || !/^\d+$/.test(first)) return null;
+  if (!/^\d+\s*-\s*\d+$/.test(rest[0]) || rest.some((r) => r !== rest[0])) return null;
+  return { top: Number(first), back: rest[0], backSets: rest.length };
+}
+
+export function formatSetsReps(sets: number, prescribed: string): string {
+  const heavy = heavyShape(prescribed);
+  if (heavy) return `1 × ${heavy.top}, then ${heavy.backSets} × ${heavy.back}`;
+  return `${sets} × ${formatRxReps(prescribed)}`;
+}
+
 function firstNumber(s: string): number | null {
   const m = s.match(/(\d+)/);
   return m ? Number(m[1]) : null;

@@ -90,3 +90,58 @@ export function verdict(
   const short = last.filter((s) => s.reps < range.hi).length;
   return { kind: "stay", aim: range.hi, short, weight: usual };
 }
+
+export type HeavyPlan = {
+  top: { weight: number; why: "start" | "up" | "stay" | "back" };
+  back: { weight: number; why: "start" | "up" | "stay" | "back" };
+  buildUp: Array<{ weight: number; reps: number }>;
+};
+
+// one heavy set, then lighter ones. the two climb on their own: the heavy
+// set when it hits its reps, the back-off sets when they all reach the top
+// of the range. weights in kg. last is in set order, warm-ups left out.
+export function heavyPlan(
+  name: string,
+  equipment: string | null | undefined,
+  shape: { top: number; back: string; backSets: number },
+  last: Array<{ weight: number | null; reps: number }>,
+  start: { top: number; back: number } | null,
+  daysSince = 0,
+  context = "",
+): HeavyPlan | null {
+  const kind = weightKind(name, equipment, context);
+  const hi = parseRange(shape.back)?.hi ?? 0;
+  const [first, ...rest] = last;
+  const heaviestBack = Math.max(0, ...rest.map((s) => s.weight ?? 0));
+  // a session from before this scheme has no heavier first set, and its
+  // straight-set weight says nothing about a heavy triple
+  const sameScheme = first?.weight != null && rest.length > 0 && first.weight > heaviestBack + 0.1 && heaviestBack > 0;
+
+  let top: HeavyPlan["top"];
+  let back: HeavyPlan["back"];
+  if (!sameScheme) {
+    if (!start) return null;
+    top = { weight: start.top, why: "start" };
+    back = { weight: start.back, why: "start" };
+  } else {
+    const heavy = snapWeight(kind, first.weight!, "kg");
+    const light = snapWeight(kind, workingWeight(rest), "kg");
+    if (daysSince > BREAK_DAYS) {
+      top = { weight: snapWeight(kind, heavy * COMEBACK, "kg"), why: "back" };
+      back = { weight: snapWeight(kind, light * COMEBACK, "kg"), why: "back" };
+    } else {
+      const topUp = first.reps >= shape.top ? nextLoad(name, equipment, heavy, context).next : null;
+      const backUp = rest.length >= shape.backSets && rest.every((s) => s.reps >= hi) ? nextLoad(name, equipment, light, context).next : null;
+      top = topUp != null ? { weight: topUp, why: "up" } : { weight: heavy, why: "stay" };
+      back = backUp != null ? { weight: backUp, why: "up" } : { weight: light, why: "stay" };
+    }
+  }
+
+  const BAR = 20;
+  const buildUp: HeavyPlan["buildUp"] = [];
+  for (const [share, reps] of [[0.5, 5], [0.7, 3], [0.86, 1]] as const) {
+    const w = Math.max(BAR, snapWeight(kind, top.weight * share, "kg"));
+    if (w < top.weight && w > (buildUp.at(-1)?.weight ?? 0)) buildUp.push({ weight: w, reps });
+  }
+  return { top, back, buildUp };
+}

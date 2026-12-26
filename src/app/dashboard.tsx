@@ -2,7 +2,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { formatDayLabel } from "@/lib/display/format-day";
 import { isOptionalRow, parseSetCode } from "@/lib/set-code";
-import { formatRxReps } from "@/lib/display/reps";
+import { formatRxReps, formatSetsReps, heavyShape } from "@/lib/display/reps";
 import { preferredCooldown } from "@/lib/program/cooldowns";
 import { StartDayButton, StartOtherDayButton } from "./dashboard-start-button";
 import { TonightCardio } from "./tonight-cardio";
@@ -1027,9 +1027,9 @@ function ExerciseGroups({ items: ordered }: { items: ReturnType<typeof previewIt
                   <div className="flex items-baseline justify-between gap-3">
                     <span className="truncate text-[15px] font-semibold">{e.exercise?.name ?? "Exercise"}</span>
                     <span className="num shrink-0 text-[14px] text-(--muted)">
-                      {e.prescribed_reps.includes(",")
+                      {e.prescribed_reps.includes(",") && !heavyShape(e.prescribed_reps)
                         ? formatRxReps(e.prescribed_reps)
-                        : `${e.prescribed_sets} × ${e.prescribed_reps}`}
+                        : formatSetsReps(e.prescribed_sets, e.prescribed_reps)}
                     </span>
                   </div>
                   {note && <p className="text-[13px] text-(--muted)">{note}</p>}

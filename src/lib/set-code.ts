@@ -17,9 +17,18 @@ const STEPS_RE = /\bsteps:\s*/i;
 // the day's time estimate leaves it out.
 const EXTRA_RE = /^extra\b\.?\s*/i;
 
+// "Start: 75/60 kg" is the first heavy and back-off weight of a new lift
+// scheme. the app reads it until there's a session to go by.
+const START_RE = /\bstart:\s*([\d.]+)\s*\/\s*([\d.]+)\s*kg\b\.?\s*/i;
+
+export function startWeightsKg(notes: string | null): { top: number; back: number } | null {
+  const m = notes?.match(START_RE);
+  return m ? { top: Number(m[1]), back: Number(m[2]) } : null;
+}
+
 function splitSteps(raw: string): { cleanNotes: string; stepsText: string | null; optional: boolean } {
   const optional = EXTRA_RE.test(raw.trim());
-  const text = raw.trim().replace(EXTRA_RE, "");
+  const text = raw.trim().replace(EXTRA_RE, "").replace(START_RE, "");
   const m = text.match(STEPS_RE);
   if (!m || m.index == null) return { cleanNotes: text.trim(), stepsText: null, optional };
   return {
