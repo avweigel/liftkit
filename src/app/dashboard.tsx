@@ -19,7 +19,7 @@ import {
   plannedMachine,
   pickForToday,
   SESSION_TITLES,
-  type SessionId, plannedShortTitle, plannedTitle } from "@/lib/program/running";
+  type SessionId, blockEnding, plannedShortTitle, plannedTitle } from "@/lib/program/running";
 import { loadLongMinutes, loadRunProfile, sessionOf, type CardioLog } from "@/lib/running-data";
 import { EveningMobility, type MobilityStatus } from "./evening-mobility";
 import { suggestedFlow } from "@/lib/program/mobility";
@@ -480,6 +480,7 @@ export async function Dashboard({ userId }: Props) {
             : { label: `Start ${core?.suggested.name ?? "core"}`, startDayId: core?.suggested.id }
           : { label: running.pick === "walk" ? "Start the walk" : "Start the run", href: nowStep.href ?? "/cardio" };
 
+  const endingBlock = blockEnding(local.iso);
   const dateLine = new Intl.DateTimeFormat("en-GB", {
     weekday: "long",
     day: "numeric",
@@ -504,6 +505,15 @@ export async function Dashboard({ userId }: Props) {
       </header>
 
       {activePlan && <WeekRail days={railDays} />}
+
+      {activePlan && endingBlock != null && (
+        <section className="card space-y-1 border-(--accent-line) p-5">
+          <h2 className="display text-[22px]">Plan block {endingBlock + 1}</h2>
+          <p className="text-[15px] text-(--muted)">
+            Last week of block {endingBlock}. New lifts start Monday. Tell Claude what you liked, what bored you and what you want more of, and send Thursday&rsquo;s test.
+          </p>
+        </section>
+      )}
 
       {openSession && openSession.id !== todaySession?.id && openSession.id !== core?.openToday?.id && (
         <Link

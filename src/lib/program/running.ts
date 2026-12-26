@@ -202,6 +202,11 @@ export function intervalRung(easyPaceS: number, level: number, pushKmh?: number 
 const BLOCKS_FROM = "2026-12-21";
 const BLOCK_WEEKS = 6;
 const planWeek = (iso: string) => Math.floor((Date.parse(iso) - Date.parse(BLOCKS_FROM)) / (7 * 86_400_000));
+// the block's number when this is its last week, otherwise null
+export function blockEnding(iso: string): number | null {
+  const week = planWeek(iso);
+  return week >= 0 && week % BLOCK_WEEKS === BLOCK_WEEKS - 1 ? Math.floor(week / BLOCK_WEEKS) + 1 : null;
+}
 export function isLightWeek(iso: string): boolean {
   const week = planWeek(iso);
   return week > 0 && week % BLOCK_WEEKS === 0;
