@@ -192,23 +192,23 @@ export function intervalRung(easyPaceS: number, level: number, pushKmh?: number 
   return { ...INTERVAL_LADDER[index], index, kmh };
 }
 
-// every fourth week is shorter. the work of the three before it only turns
-// into fitness once there's room to recover, and she lifts five days a week
-// on top. nothing moves up or down in it.
+// she trains in six week blocks and then switches things up. the switch
+// week is the lighter one: new work is tiring enough on its own. nothing
+// moves up or down in it. the repeat test lands in the last week of a block.
 const LIGHT_FROM = "2026-12-28";
-const LIGHT_EVERY = 4;
+const BLOCK_WEEKS = 6;
 const planWeek = (iso: string) => Math.floor((Date.parse(iso) - Date.parse(LIGHT_FROM)) / (7 * 86_400_000));
 export function isLightWeek(iso: string): boolean {
   const week = planWeek(iso);
-  return week >= 0 && week % LIGHT_EVERY === LIGHT_EVERY - 1;
+  return week > 0 && week % BLOCK_WEEKS === 0;
 }
 // wednesdays take turns: hill sprints, then flat strides. two in a row of
-// the same would wear the same tissue, and the light week lands on flat
+// the same would wear the same tissue
 export function isHillWeek(iso: string): boolean {
   const week = planWeek(iso);
   return week >= 0 && week % 2 === 0;
 }
-const LIGHT_WHY = "Lighter week on purpose. This is when the last three weeks turn into fitness. You keep your step, and next week carries on from there.";
+const LIGHT_WHY = "Lighter week on purpose, the first of a new block. This is when the last six weeks turn into fitness. You keep your step, and next week carries on from there.";
 const LIGHT_INTERVALS = { reps: 5, work: 60, rest: 90 };
 const LIGHT_INTERVAL_MINUTES = 20;
 const LIGHT_STRIDES = 4;
