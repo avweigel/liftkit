@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { logCardio } from "@/lib/actions/cardio";
 import { isTreadmill, MACHINE_NAMES, type Machine, type Session, type SessionId } from "@/lib/program/running";
-import { beltAt, isRunStep, kmOf, offsetAt, shifted, speedOf, speedsRun, walkingAt, type PaceChange, type SpeedSegment } from "@/lib/program/belt";
+import { beltAt, hillPlan, INCLINE_STEP, isClimb, isRunStep, kmOf, offsetAt, shifted, speedOf, speedsRun, walkingAt, type PaceChange, type SpeedSegment } from "@/lib/program/belt";
 import { useContext } from "react";
 import { MeasurementContext } from "@/lib/display/units";
 import type { RunControls } from "./run-screen";
@@ -81,7 +81,7 @@ export function CardioRun({
   }, [offsetKey]);
   const [elapsedS, setElapsedS] = useState(0);
   const offset = offsetAt(changes, elapsedS);
-  const change = (kmh: number, how: { walk?: boolean; run?: boolean } = {}) => {
+  const change = (kmh: number, how: Omit<PaceChange, "at" | "kmh"> = {}) => {
     const at = Math.floor(elapsed.current / 1000);
     const list = [...changes.filter((c) => c.at < at), { at, kmh, ...how }];
     setChanges(list);
@@ -112,7 +112,8 @@ export function CardioRun({
   };
   const plan = quick && session.finish ? session.finish : session.steps;
   const canChooseFinish = !!session.finish && elapsedS < total - (session.steps.at(-1)?.seconds ?? 0) + (session.finish.at(-1)?.seconds ?? 0);
-  const steps = useMemo(() => shifted(plan, offset), [plan, offset]);
+  const isHill = plan.some((st) => st.hill);
+  const steps = useMemo(() => (isHill ? hillPlan(plan, elapsedS, changes) : shifted(plan, offset)), [isHill, plan, offset, elapsedS, changes]);
   const hasRunSteps = bySpeed && plan.some(isRunStep);
   const speedsSoFar = speedsRun(plan, elapsedS, changes);
   const kmSoFar = kmOf(speedsSoFar);
@@ -150,7 +151,7 @@ export function CardioRun({
   const tappedInRun = tappedWalk && !!current && isRunStep(current);
   const [beltNumber, beltUnit] = belt == null ? ["", ""] : showSpeed(belt).split(" ");
   // the slope matters as much as the speed, so it sits right under it
-  const inclineOf = (st?: { label: string }) => Number(st?.label.match(/(\d+)%/)?.[1] ?? 0);
+  const inclineOf = (st?: { label: string }) => Number(st?.label.match(/([\d.]+)%/)?.[1] ?? 0);
   const slope = inclineOf(current);
   // the belt doesn't change its own slope, so say so when it's time. long
   // enough to reach over and hold the button, then it gets out of the way
@@ -164,30 +165,53 @@ export function CardioRun({
     }
     return null;
   })();
+  // the hill walk's buttons move the slope. what's stored is the distance
+  // from the plan, so later climbs keep their shape
+  const hill = isHill ? current?.hill : undefined;
+  const hillBy = hill ? slope - hill.incline : 0;
+  const tilt = (d: number) => {
+    if (!hill || !current) return;
+    const to = Math.min(15, Math.max(0, slope + d));
+    change(0, { inc: to - hill.incline, climb: isClimb(current) });
+  };
+  const measured = hasRunSteps || isHill;
   const minutesDone = Math.max(1, Math.round(elapsedS / 60));
   const finishRuns = session.finish?.slice(session.steps.length - 1).map((st) => speedOf(st.label) ?? 0) ?? [];
   const finishLine = finishRuns.length ? `${showSpeed(finishRuns[0]).split(" ")[0]} to ${showSpeed(finishRuns.at(-1)!)}` : "";
   const controls: RunControls = {
-    speed:
-      hasRunSteps && belt != null
+    speed: hill
+      ? {
+          shown: `${slope}%`,
+          unit: `incline, ${showSpeed(hill.kmh)}`,
+          cue: null,
+          note: hill.note,
+          stepText: `${INCLINE_STEP}%`,
+          planText: hillBy === 0 ? "" : `${hillBy > 0 ? "+" : "−"}${Math.abs(hillBy)}% from plan`,
+          onSlower: () => tilt(-INCLINE_STEP),
+          onFaster: () => tilt(INCLINE_STEP),
+          names: ["Lower", "Steeper"],
+        }
+      : hasRunSteps && belt != null
         ? {
             shown: beltNumber,
             unit: `${beltUnit} at ${slope}%`,
             cue: slopeCue,
+            note: null,
+            names: ["Slower", "Faster"],
             stepText: "0.1",
             planText: early ? "started early" : offset === 0 ? "" : `${showOffset} from plan`,
             onSlower: () => nudge(-stepKmh),
             onFaster: () => nudge(stepKmh),
           }
         : null,
-    walking,
+    walking: !isHill && walking,
     toggle: canChooseFinish ? { label: `Quick finish, ${finishLine}`, on: quick, onChange: chooseQuick } : null,
     // from a walk this is Run: back to the programmed speed. in a planned
     // walk that means the next run's speed, a little ahead of time
     onWalk: hasRunSteps && canRun ? () => change(offset, walking ? (tappedInRun ? {} : { run: true }) : early ? {} : { walk: true }) : null,
-    distance: hasRunSteps ? `${showKm(kmSoFar).split(" ")[0]} of ${showKm(kmExpected)}` : null,
+    distance: measured ? `${showKm(kmSoFar).split(" ")[0]} of ${showKm(kmExpected)}` : null,
     finishText: `Finish and log ${minutesDone} min`,
-    onFinish: () => log(minutesDone, hasRunSteps ? kmSoFar : null, hasRunSteps ? speedsSoFar : null),
+    onFinish: () => log(minutesDone, measured ? kmSoFar : null, measured ? speedsSoFar : null),
     onDiscard: () => {
       elapsed.current = 0;
       setElapsedS(0);
@@ -243,12 +267,14 @@ export function CardioRun({
           const sec = Math.floor(ms / 1000);
           setElapsedS((prev) => (prev === sec ? prev : sec));
         }}
-        onComplete={() => log(session.minutes, hasRunSteps ? kmTotal : null, hasRunSteps ? speedsTotal : null)}
+        onComplete={() => log(session.minutes, measured ? kmTotal : null, measured ? speedsTotal : null)}
       />
       <p className="text-[13px] text-(--muted)">
         {hasRunSteps
           ? "Once it starts, big buttons change the speed or drop you to a walk, and the app saves what you ran. Pause to finish early. Heart rate wins: over the range, slow down."
-          : "Go by heart rate and feel. Pause to finish early. It logs itself when the timer ends."}
+          : isHill
+            ? "Once it starts, big buttons change the incline, and the app saves what you walked. Pause to finish early. Heart rate wins: over the range, go lower."
+            : "Go by heart rate and feel. Pause to finish early. It logs itself when the timer ends."}
       </p>
       {others.length > 0 && (
         <div className="space-y-1.5">
@@ -262,7 +288,7 @@ export function CardioRun({
           </div>
         </div>
       )}
-      <button type="button" disabled={pending} onClick={() => log(session.minutes, hasRunSteps ? kmTotal : null)} className="btn btn-secondary btn-block">
+      <button type="button" disabled={pending} onClick={() => log(session.minutes, measured ? kmTotal : null)} className="btn btn-secondary btn-block">
         {pending ? "Saving…" : `Log ${session.minutes} min without the timer`}
       </button>
       {error && <p className="text-[13px] text-(--danger)">{error}</p>}

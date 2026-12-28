@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { WALK_KMH } from "./running";
+import { WALK_KMH, type Step } from "./running";
 
-export type BeltStep = { label: string; seconds: number };
+export type BeltStep = { label: string; seconds: number; hill?: Step["hill"] };
 
 // a treadmill step's speed, when it has one
 export const speedOf = (label: string) => {
@@ -28,7 +28,7 @@ export function shifted<T extends BeltStep>(steps: T[], offsetKmh: number): T[] 
 // walk: dropped to a walk at that moment, until the next change.
 // run: cut a planned walk short and started the next run early. it only
 // holds for that walk, the run after it is already in the plan.
-export type PaceChange = { at: number; kmh: number; walk?: boolean; run?: boolean };
+export type PaceChange = { at: number; kmh: number; walk?: boolean; run?: boolean; inc?: number; climb?: boolean };
 export const offsetAt = (changes: PaceChange[], t: number) => {
   let o = 0;
   for (const c of changes) if (c.at <= t) o = c.kmh;
@@ -60,6 +60,30 @@ export function beltAt(steps: BeltStep[], t: number, changes: PaceChange[]): { k
   return { kmh: v, walking: true, early: false, canRun: !!next };
 }
 
+// ---------- the hill walk ----------
+
+export const INCLINE_STEP = 0.5;
+const MAX_INCLINE = 15;
+export const isClimb = (st: BeltStep) => (st.hill?.incline ?? 0) > 2;
+
+// a change made on a climb carries to the climbs after it, the way a speed
+// change carries to later runs. on the flat it's only for that stretch
+function inclineAt(st: BeltStep, start: number, t: number, changes: PaceChange[]): number {
+  const planned = st.hill?.incline ?? 0;
+  const by = changes.filter((c) => c.at <= t && c.inc != null && (isClimb(st) ? !!c.climb : !c.climb && c.at >= start)).at(-1)?.inc ?? 0;
+  return Math.min(MAX_INCLINE, Math.max(0, planned + by));
+}
+
+// the plan at the slopes that hold right now, for the screen
+export function hillPlan<T extends BeltStep>(steps: T[], t: number, changes: PaceChange[]): T[] {
+  let start = 0;
+  return steps.map((st) => {
+    const from = start;
+    start += st.seconds;
+    return st.hill ? { ...st, label: `${inclineAt(st, from, Math.max(t, from), changes.filter((c) => c.at <= t))}%` } : st;
+  });
+}
+
 // what the belt really did, in order: the plan with every change made on
 // the day, cut where the speed changed
 export const speedsSchema = z
@@ -72,15 +96,15 @@ export function speedsRun(steps: BeltStep[], elapsedS: number, changes: PaceChan
   let start = 0;
   for (const st of steps) {
     const end = Math.min(start + st.seconds, elapsedS);
-    const v = speedOf(st.label);
+    const v = st.hill?.kmh ?? speedOf(st.label);
     if (v != null && end > start) {
-      const incline = Number(st.label.match(/(\d+)%/)?.[1] ?? 0);
       const cuts = [start, ...changes.map((c) => c.at).filter((t) => t > start && t < end).sort((a, b) => a - b), end];
       for (let i = 0; i + 1 < cuts.length; i++) {
         const at = cuts[i];
         const s = cuts[i + 1] - at;
         if (s <= 0) continue;
-        const seg: SpeedSegment = { s, kmh: beltAt(steps, at, changes).kmh ?? v, ...(incline ? { incline } : {}) };
+        const incline = st.hill ? inclineAt(st, start, at, changes) : Number(st.label.match(/([\d.]+)%/)?.[1] ?? 0);
+        const seg: SpeedSegment = { s, kmh: st.hill ? v : (beltAt(steps, at, changes).kmh ?? v), ...(incline ? { incline } : {}) };
         const last = out.at(-1);
         if (last && last.kmh === seg.kmh && last.incline === seg.incline) last.s += s;
         else out.push(seg);
@@ -111,5 +135,24 @@ export function runsIn(speeds: SpeedSegment[]): Array<{ from: number; to: number
     const held = r.filter((x) => x.s >= SETTLE_S);
     const real = held.length > 0 ? held : r;
     return { from: real[0].kmh, to: real.at(-1)!.kmh, seconds: r.reduce((n, x) => n + x.s, 0), incline: Math.max(0, ...r.map((x) => x.incline ?? 0)) };
+  });
+}
+
+// the climbs of a hill walk, one line each, flats left out
+export function climbsIn(speeds: SpeedSegment[]): Array<{ from: number; to: number }> {
+  const climbs: SpeedSegment[][] = [];
+  let open = false;
+  for (const x of speeds) {
+    if ((x.incline ?? 0) <= 3) open = false;
+    else {
+      if (!open) climbs.push([]);
+      climbs.at(-1)!.push(x);
+      open = true;
+    }
+  }
+  return climbs.map((c) => {
+    const held = c.filter((x) => x.s >= SETTLE_S);
+    const real = held.length > 0 ? held : c;
+    return { from: real[0].incline!, to: real.at(-1)!.incline! };
   });
 }

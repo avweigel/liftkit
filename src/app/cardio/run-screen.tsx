@@ -5,8 +5,9 @@ import type { CardioStep } from "../log/[sessionId]/cardio-timer";
 
 // what the page knows about the run: speeds, distance, how to end it
 export type RunControls = {
-  // null when the machine has no speed to change (bike, hill walk)
-  speed: { shown: string; unit: string; cue: string | null; stepText: string; planText: string; onSlower: () => void; onFaster: () => void } | null;
+  // null when there's nothing to change (bike, rower). on the hill walk the
+  // number is the incline
+  speed: { shown: string; unit: string; cue: string | null; note: string | null; names: [string, string]; stepText: string; planText: string; onSlower: () => void; onFaster: () => void } | null;
   walking: boolean;
   onWalk: (() => void) | null;
   // something to switch on or off mid-run, without pausing
@@ -38,7 +39,7 @@ type Props = RunControls & {
   onNextStep: () => void;
 };
 
-// the switch takes a row, so the rest gives up a little height for it.
+// a switch or an extra line takes a row, so the rest gives up a little height for it.
 // the whole phone while you're running. nothing scrolls, nothing is small,
 // and the two speed buttons fill the lower half so a bouncing thumb can't
 // miss. anything that ends or changes the session sits behind pause.
@@ -56,7 +57,8 @@ export function RunScreen(p: Props) {
   }, []);
 
   const step = p.steps[p.stepIndex];
-  const backToFlat = !!p.speed && /%/.test(step?.label ?? "") && !/%/.test(p.steps[p.stepIndex + 1]?.label ?? "");
+  const compact = !!p.toggle || !!p.speed?.cue || !!p.speed?.note;
+  const backToFlat = !!p.speed && /%/.test(step?.label ?? "") && !/%/.test(p.steps[p.stepIndex + 1]?.label ?? "%");
   const shell = "run-screen fixed inset-0 z-50 flex touch-manipulation select-none flex-col gap-3 px-4";
   const pad = { paddingTop: "max(env(safe-area-inset-top), 1rem)", paddingBottom: "max(env(safe-area-inset-bottom), 1rem)" };
 
@@ -95,27 +97,28 @@ export function RunScreen(p: Props) {
       className={`${shell} transition-colors duration-200 ${p.flashing ? "bg-(--accent) text-(--accent-contrast)" : "bg-(--background)"}`}
       style={pad}
     >
-      <RunMap steps={p.steps} stepIndex={p.stepIndex} stepFraction={p.stepFraction} inverted={p.flashing} low={!!p.toggle} />
+      <RunMap steps={p.steps} stepIndex={p.stepIndex} stepFraction={p.stepFraction} inverted={p.flashing} low={compact} />
       <div className="flex items-baseline justify-between text-[17px] font-semibold">
         <span>{p.totalLeft} left</span>
         {p.distance && <span>{p.distance}</span>}
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center text-center">
-        <div className={`num leading-[0.9] ${p.toggle ? "text-[min(32vw,13vh)]" : "text-[min(32vw,17vh)]"}`}>{p.speed ? p.speed.shown : step?.label}</div>
+        <div className={`num leading-[0.9] ${compact ? "text-[min(32vw,13vh)]" : "text-[min(32vw,17vh)]"}`}>{p.speed ? p.speed.shown : step?.label}</div>
         {p.speed && <div className="text-[19px] font-semibold">{p.speed.unit}{p.walking ? ", walking" : p.speed.planText ? `, ${p.speed.planText}` : ""}</div>}
         {p.speed?.cue && <div className={`mt-1 text-[22px] font-semibold ${p.flashing ? "" : "text-(--accent)"}`}>{p.speed.cue}</div>}
+        {p.speed?.note && <div className="mt-1 max-w-[20rem] text-[16px] leading-snug">{p.speed.note}</div>}
         {!p.speed && step?.sub && <div className="mt-2 text-[19px] font-semibold leading-snug">{step.sub}</div>}
-        <div className={`num leading-none ${p.toggle ? "mt-2 text-[min(18vw,8vh)]" : "mt-3 text-[min(18vw,10vh)]"}`}>{p.stepLeft}</div>
+        <div className={`num leading-none ${compact ? "mt-2 text-[min(18vw,8vh)]" : "mt-3 text-[min(18vw,10vh)]"}`}>{p.stepLeft}</div>
         {p.nextLabel && <div className="mt-1 text-[19px] font-semibold">then {p.nextLabel}{backToFlat ? ", 0%" : ""}</div>}
       </div>
 
       {p.toggle && <LiveToggle {...p.toggle} />}
 
       {p.speed && !p.walking && (
-        <div className={`grid shrink-0 grid-cols-2 gap-3 ${p.toggle ? "h-[20vh]" : "h-[25vh]"}`}>
-          <SpeedButton label="Slower" sign="−" amount={p.speed.stepText} onTap={p.speed.onSlower} />
-          <SpeedButton label="Faster" sign="+" amount={p.speed.stepText} onTap={p.speed.onFaster} />
+        <div className={`grid shrink-0 grid-cols-2 gap-3 ${compact ? "h-[20vh]" : "h-[25vh]"}`}>
+          <SpeedButton label={p.speed.names[0]} sign="−" amount={p.speed.stepText} onTap={p.speed.onSlower} />
+          <SpeedButton label={p.speed.names[1]} sign="+" amount={p.speed.stepText} onTap={p.speed.onFaster} />
         </div>
       )}
       <div className={`grid shrink-0 gap-3 ${p.onWalk ? (p.walking ? "h-[25vh] grid-cols-[2fr_1fr]" : "h-20 grid-cols-2") : p.speed ? "h-20 grid-cols-1" : "h-20 grid-cols-2"}`}>
