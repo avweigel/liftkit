@@ -3,8 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { logCardio } from "@/lib/actions/cardio";
-import { isTreadmill, MACHINE_NAMES, WALK_KMH, type Machine, type Session, type SessionId } from "@/lib/program/running";
-import { isRunStep, kmOf, offsetAt, shifted, speedOf, speedsRun, walkingAt, type PaceChange, type SpeedSegment } from "@/lib/program/belt";
+import { isTreadmill, MACHINE_NAMES, type Machine, type Session, type SessionId } from "@/lib/program/running";
+import { beltAt, isRunStep, kmOf, offsetAt, shifted, speedOf, speedsRun, walkingAt, type PaceChange, type SpeedSegment } from "@/lib/program/belt";
 import { useContext } from "react";
 import { MeasurementContext } from "@/lib/display/units";
 import type { RunControls } from "./run-screen";
@@ -81,10 +81,9 @@ export function CardioRun({
   }, [offsetKey]);
   const [elapsedS, setElapsedS] = useState(0);
   const offset = offsetAt(changes, elapsedS);
-  const walking = walkingAt(changes, elapsedS);
-  const change = (kmh: number, walk: boolean) => {
+  const change = (kmh: number, how: { walk?: boolean; run?: boolean } = {}) => {
     const at = Math.floor(elapsed.current / 1000);
-    const list = [...changes.filter((c) => c.at < at), { at, kmh, walk }];
+    const list = [...changes.filter((c) => c.at < at), { at, kmh, ...how }];
     setChanges(list);
     // read the new speed back at once, not at the next tick
     setElapsedS(at);
@@ -92,7 +91,6 @@ export function CardioRun({
       window.localStorage.setItem(offsetKey, JSON.stringify(list));
     } catch {}
   };
-  const nudge = (d: number) => change(Math.round((offset + d) * 10) / 10, false);
   // the quick finish is a choice for the day. it stays open through the
   // first notch of the last run, because that's when you know what your legs
   // have left. after that, switching would jump the belt several notches
@@ -121,6 +119,12 @@ export function CardioRun({
   // the rest of the run at the offset that holds now
   const speedsTotal = speedsRun(plan, total, changes);
   const kmTotal = kmOf(speedsTotal);
+  // a walk you tapped is a break, not the plan for the rest of the run, so
+  // the estimate has you running again from here
+  const tappedWalk = walkingAt(changes, elapsedS);
+  const kmExpected = tappedWalk ? kmOf(speedsRun(plan, total, [...changes, { at: elapsedS + 1, kmh: offset }])) : kmTotal;
+  const { kmh: belt, walking, early, canRun } = beltAt(plan, elapsedS, changes);
+  const nudge = (d: number) => change(Math.round((offset + d) * 10) / 10, { run: early });
   // one press of the treadmill's own button. holding it down repeats
   const stepKmh = metric ? 0.1 : 0.16;
   const showKm = (km: number) => (metric ? `${km.toFixed(1)} km` : `${(km * 0.621371).toFixed(1)} mi`);
@@ -135,8 +139,6 @@ export function CardioRun({
     }
     return steps[steps.length - 1];
   })();
-  // what the belt should read right now
-  const belt = walking ? WALK_KMH : current ? speedOf(current.label) : null;
 
   // carry the clock over: the new way picks up at the same elapsed time,
   // still running, and the old timer is cleared so it can't come back
@@ -145,6 +147,7 @@ export function CardioRun({
     router.push(`/cardio?session=${session.id}&machine=${o.machine}`);
   };
 
+  const tappedInRun = tappedWalk && !!current && isRunStep(current);
   const [beltNumber, beltUnit] = belt == null ? ["", ""] : showSpeed(belt).split(" ");
   // the slope matters as much as the speed, so it sits right under it
   const slope = current?.label.match(/(\d+)%/)?.[1];
@@ -158,15 +161,17 @@ export function CardioRun({
             shown: beltNumber,
             unit: slope ? `${beltUnit} at ${slope}%` : beltUnit,
             stepText: "0.1",
-            planText: offset === 0 ? "" : `${showOffset} from plan`,
+            planText: early ? "started early" : offset === 0 ? "" : `${showOffset} from plan`,
             onSlower: () => nudge(-stepKmh),
             onFaster: () => nudge(stepKmh),
           }
         : null,
     walking,
     toggle: canChooseFinish ? { label: `Quick finish, ${finishLine}`, on: quick, onChange: chooseQuick } : null,
-    onWalk: hasRunSteps ? () => change(offset, !walking) : null,
-    distance: hasRunSteps ? showKm(kmSoFar) : null,
+    // from a walk this is Run: back to the programmed speed. in a planned
+    // walk that means the next run's speed, a little ahead of time
+    onWalk: hasRunSteps && canRun ? () => change(offset, walking ? (tappedInRun ? {} : { run: true }) : early ? {} : { walk: true }) : null,
+    distance: hasRunSteps ? `${showKm(kmSoFar).split(" ")[0]} of ${showKm(kmExpected)}` : null,
     finishText: `Finish and log ${minutesDone} min`,
     onFinish: () => log(minutesDone, hasRunSteps ? kmSoFar : null, hasRunSteps ? speedsSoFar : null),
     onDiscard: () => {

@@ -66,7 +66,7 @@ export function RunScreen(p: Props) {
         <div className="flex flex-1 flex-col justify-center gap-2 text-center">
           <h2 className="display text-[40px] leading-none">Paused</h2>
           <p className="text-[17px] text-(--muted)">
-            {p.totalLeft} left{p.distance ? `, ${p.distance} so far` : ""}
+            {p.totalLeft} left{p.distance ? `, ${p.distance} done` : ""}
           </p>
         </div>
         <button type="button" onClick={p.onResume} disabled={p.saving} className="btn btn-primary h-28 w-full text-[28px]">
@@ -116,12 +116,12 @@ export function RunScreen(p: Props) {
           <SpeedButton label="Faster" sign="+" amount={p.speed.stepText} onTap={p.speed.onFaster} />
         </div>
       )}
-      <div className={`grid shrink-0 gap-3 ${p.onWalk ? (p.walking ? "h-[25vh] grid-cols-[2fr_1fr]" : "h-20 grid-cols-2") : "h-20 grid-cols-2"}`}>
+      <div className={`grid shrink-0 gap-3 ${p.onWalk ? (p.walking ? "h-[25vh] grid-cols-[2fr_1fr]" : "h-20 grid-cols-2") : p.speed ? "h-20 grid-cols-1" : "h-20 grid-cols-2"}`}>
         {p.onWalk ? (
           <button type="button" onClick={p.onWalk} className={`btn h-full text-[22px] ${p.walking ? "btn-primary" : "btn-secondary"}`} style={{ borderRadius: 24 }}>
-            {p.walking ? "Run again" : "Walk"}
+            {p.walking ? "Run" : "Walk"}
           </button>
-        ) : (
+        ) : p.speed ? null : (
           <button type="button" onClick={p.onNextStep} className="btn btn-secondary h-full text-[22px]" style={{ borderRadius: 24 }}>
             Next step
           </button>

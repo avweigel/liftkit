@@ -26,7 +26,9 @@ export function shifted<T extends BeltStep>(steps: T[], offsetKmh: number): T[] 
 // a pace change at a moment in the run. before the first change the
 // plan applies, after it the new offset holds until the next change.
 // walk: dropped to a walk at that moment, until the next change.
-export type PaceChange = { at: number; kmh: number; walk?: boolean };
+// run: cut a planned walk short and started the next run early. it only
+// holds for that walk, the run after it is already in the plan.
+export type PaceChange = { at: number; kmh: number; walk?: boolean; run?: boolean };
 export const offsetAt = (changes: PaceChange[], t: number) => {
   let o = 0;
   for (const c of changes) if (c.at <= t) o = c.kmh;
@@ -37,6 +39,26 @@ export const walkingAt = (changes: PaceChange[], t: number) => {
   for (const c of changes) if (c.at <= t) w = !!c.walk;
   return w;
 };
+
+// what the belt should read at a moment: the plan plus everything changed
+// on the day. early says a planned walk was cut short
+export function beltAt(steps: BeltStep[], t: number, changes: PaceChange[]): { kmh: number | null; walking: boolean; early: boolean; canRun: boolean } {
+  let start = 0;
+  let i = 0;
+  while (i < steps.length - 1 && t >= start + steps[i].seconds) start += steps[i++].seconds;
+  const st = steps[i];
+  const v = st ? speedOf(st.label) : null;
+  if (!st || v == null) return { kmh: null, walking: false, early: false, canRun: false };
+  const at = (kmh: number) => Math.max(3, Math.round((kmh + offsetAt(changes, t)) * 100) / 100);
+  if (isRunStep(st)) {
+    const walking = walkingAt(changes, t);
+    return { kmh: walking ? WALK_KMH : at(v), walking, early: false, canRun: true };
+  }
+  const next = steps.slice(i + 1).find(isRunStep);
+  const last = changes.filter((c) => c.at <= t).at(-1);
+  if (next && last?.run && last.at >= start) return { kmh: at(speedOf(next.label)!), walking: false, early: true, canRun: true };
+  return { kmh: v, walking: true, early: false, canRun: !!next };
+}
 
 // what the belt really did, in order: the plan with every change made on
 // the day, cut where the speed changed
@@ -58,8 +80,7 @@ export function speedsRun(steps: BeltStep[], elapsedS: number, changes: PaceChan
         const at = cuts[i];
         const s = cuts[i + 1] - at;
         if (s <= 0) continue;
-        const kmh = isRunStep(st) ? (walkingAt(changes, at) ? WALK_KMH : Math.max(3, v + offsetAt(changes, at))) : v;
-        const seg: SpeedSegment = { s, kmh: Math.round(kmh * 100) / 100, ...(incline ? { incline } : {}) };
+        const seg: SpeedSegment = { s, kmh: beltAt(steps, at, changes).kmh ?? v, ...(incline ? { incline } : {}) };
         const last = out.at(-1);
         if (last && last.kmh === seg.kmh && last.incline === seg.incline) last.s += s;
         else out.push(seg);
