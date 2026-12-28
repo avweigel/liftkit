@@ -150,7 +150,20 @@ export function CardioRun({
   const tappedInRun = tappedWalk && !!current && isRunStep(current);
   const [beltNumber, beltUnit] = belt == null ? ["", ""] : showSpeed(belt).split(" ");
   // the slope matters as much as the speed, so it sits right under it
-  const slope = current?.label.match(/(\d+)%/)?.[1];
+  const inclineOf = (st?: { label: string }) => Number(st?.label.match(/(\d+)%/)?.[1] ?? 0);
+  const slope = inclineOf(current);
+  // the belt doesn't change its own slope, so say so when it's time. long
+  // enough to reach over and hold the button, then it gets out of the way
+  const SLOPE_CUE_S = 30;
+  const slopeCue = (() => {
+    let start = 0;
+    for (let i = 0; i < steps.length; i++) {
+      if (elapsedS < start + steps[i].seconds)
+        return i > 0 && inclineOf(steps[i]) !== inclineOf(steps[i - 1]) && elapsedS - start < SLOPE_CUE_S ? `Set the incline to ${inclineOf(steps[i])}%` : null;
+      start += steps[i].seconds;
+    }
+    return null;
+  })();
   const minutesDone = Math.max(1, Math.round(elapsedS / 60));
   const finishRuns = session.finish?.slice(session.steps.length - 1).map((st) => speedOf(st.label) ?? 0) ?? [];
   const finishLine = finishRuns.length ? `${showSpeed(finishRuns[0]).split(" ")[0]} to ${showSpeed(finishRuns.at(-1)!)}` : "";
@@ -159,7 +172,8 @@ export function CardioRun({
       hasRunSteps && belt != null
         ? {
             shown: beltNumber,
-            unit: slope ? `${beltUnit} at ${slope}%` : beltUnit,
+            unit: `${beltUnit} at ${slope}%`,
+            cue: slopeCue,
             stepText: "0.1",
             planText: early ? "started early" : offset === 0 ? "" : `${showOffset} from plan`,
             onSlower: () => nudge(-stepKmh),

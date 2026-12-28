@@ -6,7 +6,7 @@ import type { CardioStep } from "../log/[sessionId]/cardio-timer";
 // what the page knows about the run: speeds, distance, how to end it
 export type RunControls = {
   // null when the machine has no speed to change (bike, hill walk)
-  speed: { shown: string; unit: string; stepText: string; planText: string; onSlower: () => void; onFaster: () => void } | null;
+  speed: { shown: string; unit: string; cue: string | null; stepText: string; planText: string; onSlower: () => void; onFaster: () => void } | null;
   walking: boolean;
   onWalk: (() => void) | null;
   // something to switch on or off mid-run, without pausing
@@ -56,6 +56,7 @@ export function RunScreen(p: Props) {
   }, []);
 
   const step = p.steps[p.stepIndex];
+  const backToFlat = !!p.speed && /%/.test(step?.label ?? "") && !/%/.test(p.steps[p.stepIndex + 1]?.label ?? "");
   const shell = "run-screen fixed inset-0 z-50 flex touch-manipulation select-none flex-col gap-3 px-4";
   const pad = { paddingTop: "max(env(safe-area-inset-top), 1rem)", paddingBottom: "max(env(safe-area-inset-bottom), 1rem)" };
 
@@ -103,9 +104,10 @@ export function RunScreen(p: Props) {
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center text-center">
         <div className={`num leading-[0.9] ${p.toggle ? "text-[min(32vw,13vh)]" : "text-[min(32vw,17vh)]"}`}>{p.speed ? p.speed.shown : step?.label}</div>
         {p.speed && <div className="text-[19px] font-semibold">{p.speed.unit}{p.walking ? ", walking" : p.speed.planText ? `, ${p.speed.planText}` : ""}</div>}
+        {p.speed?.cue && <div className={`mt-1 text-[22px] font-semibold ${p.flashing ? "" : "text-(--accent)"}`}>{p.speed.cue}</div>}
         {!p.speed && step?.sub && <div className="mt-2 text-[19px] font-semibold leading-snug">{step.sub}</div>}
         <div className={`num leading-none ${p.toggle ? "mt-2 text-[min(18vw,8vh)]" : "mt-3 text-[min(18vw,10vh)]"}`}>{p.stepLeft}</div>
-        {p.nextLabel && <div className="mt-1 text-[19px] font-semibold">then {p.nextLabel}</div>}
+        {p.nextLabel && <div className="mt-1 text-[19px] font-semibold">then {p.nextLabel}{backToFlat ? ", 0%" : ""}</div>}
       </div>
 
       {p.toggle && <LiveToggle {...p.toggle} />}
