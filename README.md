@@ -6,13 +6,15 @@ Live at **[liftkit-av.vercel.app](https://liftkit-av.vercel.app)**.
 
 ## What it does
 
-**Today.** The home screen lays out your day in order: warm-up, the workout, core, and an evening cardio suggestion. Warm-ups match the day (a heavy leg day gets hip and ankle prep, a pull day gets shoulder prep). Core alternates between A and B days, and picks A after heavy legs. Cardio suggestions keep hard sessions to two a week and stay easy the night before a heavy day. A week strip shows what's done and lets you train a different day.
+**Today.** The home screen lays out one morning in order: warm-up, lift, run, core and a stretch, with an optional mobility flow for the evening. Any piece can be swapped, skipped or moved. The Week tab shows all seven days, and each day has its own page.
 
-**Logging.** Exercises are grouped by superset, and "last time" hints come from your own history. Every set saves as you go. Weight steps match the equipment: dumbbells move in real dumbbell increments, barbells in plate pairs. Left and right sides log as separate exercises, so a weak side shows up in the numbers. A rest timer starts after each set.
+**Logging.** Exercises are grouped by superset, and "last time" hints come from your own history. Every set saves as you go. Weight steps match the equipment: real dumbbell and kettlebell sizes, plate pairs on a bar, pins on a machine. One-sided moves log each side, so a weak side shows up in the numbers. The app says when a weight should go up, stay, or come down after time off. Main lifts can have one heavy set and lighter ones after it, each moving up on its own. Extra work for a morning with more time sits at the end, off by default.
+
+**Running.** A weekly run plan in six week blocks: intervals, hill sprints or strides, a long run, an easy run and optional hill walks. Each run has its own ladder and moves up only when you finish it as planned. During a run the phone becomes one big screen with speed, time left and expected distance. Speed and incline changes are saved with the run. A test run every six weeks and average heart rate show whether you're getting fitter.
 
 **Plans.** Import a program from a Google Sheet (shared as "anyone with the link can view") or paste CSV. Exercise names are matched against your library, and anything new is created for you. Ad hoc workouts use the same logger with no plan attached.
 
-**Progress.** Personal records and history for each exercise, with warm-up sets left out.
+**Progress.** Personal records and history for each exercise, with warm-up sets left out, plus heart rate over time on easy runs.
 
 ## Running it locally
 

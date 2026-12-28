@@ -29,7 +29,7 @@ Scale: page title 38px `.display` (via `PageHeader`), section heading 22px `.dis
 - `PageHeader({ title, subtitle?, back?, action?, eyebrow? })` at the top of every screen
 - `SectionTitle({ children, action? })` for sections within a page
 - CSS classes: `.card`, `.btn` + `.btn-primary | .btn-secondary | .btn-ghost | .btn-danger`, `.btn-sm`, `.btn-block`, `.chip`, `.chip-accent`, `.chip-ok`, `.label`, `.display`, `.num`
-- Page wrapper: `<main className="mx-auto w-full max-w-lg flex-1 space-y-6 px-4 pt-4 pb-tabbar">`. `pb-tabbar` keeps content clear of the fixed bottom tab bar. Do not add a top nav; navigation is the bottom tab bar (Today, Plans, Progress, Settings).
+- Page wrapper: `<main className="mx-auto w-full max-w-lg flex-1 space-y-6 px-4 pt-4 pb-tabbar">`. `pb-tabbar` keeps content clear of the fixed bottom tab bar. Do not add a top nav; navigation is the bottom tab bar (Today, Week, Progress, Settings).
 - Tap targets at least 44px tall.
 
 ## Writing

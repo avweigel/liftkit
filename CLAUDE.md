@@ -37,6 +37,9 @@ src/
 │   │   ├── client.ts  # browser supabase client
 │   │   ├── server.ts  # server components / route handlers
 │   │   └── middleware.ts
+│   ├── actions/      # server actions
+│   ├── display/      # units, weight steps, rep targets, dates
+│   ├── program/      # training logic, pure functions: running, belt, progression, warm-ups
 │   ├── schemas/      # Zod schemas
 │   └── sheets.ts     # Google Sheets CSV parser
 └── styles/globals.css
@@ -46,7 +49,7 @@ src/
 
 Tables (all have RLS enabled):
 
-- `profiles` — extends `auth.users`. Fields: `id` (uuid, FK to auth.users), `display_name`, `role` (user | admin), `units` (lb | kg). Auto-created on signup via trigger.
+- `profiles`: extends `auth.users`. Fields: `id` (uuid, FK to auth.users), `display_name`, `role` (user | admin), `units` (lb | kg, the unit weights are stored in), `measurement` (metric | imperial, what is shown), `active_plan_id`, `day_order`, `max_hr`, `easy_pace_s` (seconds per km), `push_kmh`. Auto-created on signup via trigger.
 - `allowlist` — optional email gate. If empty, all signups allowed. If populated, only listed emails can sign up.
 - `exercises` — library. Fields: `id`, `owner_id` (null = global), `name`, `slug`, `primary_muscle` (enum), `equipment` (enum), `notes`.
 - `workout_plans` — imported programs. Fields: `id`, `owner_id`, `name`, `description`, `source_url`, `is_public` (default false).
@@ -54,7 +57,16 @@ Tables (all have RLS enabled):
 - `plan_days` — fields: `id`, `week_id`, `day_number`, `name`, `notes`.
 - `plan_day_exercises` — fields: `id`, `day_id`, `exercise_id`, `order_index`, `prescribed_sets`, `prescribed_reps` (text, e.g. "6-8"), `prescribed_weight`, `rest_seconds`, `notes`.
 - `workout_sessions` — fields: `id`, `user_id`, `plan_day_id` (nullable, null = ad hoc), `started_at`, `finished_at`, `notes`.
-- `session_sets` — fields: `id`, `session_id`, `exercise_id`, `set_number`, `weight`, `reps`, `rpe` (nullable 1-10), `is_warmup` (bool), `notes`, `logged_at`.
+- `session_sets`: fields: `id`, `session_id`, `exercise_id`, `set_number`, `weight`, `reps`, `rpe` (nullable 1-10), `is_warmup` (bool), `side` (L | R, null = both), `notes`, `logged_at`.
+- `session_extra_exercises`: exercises added to one session only.
+- `session_swaps`: a planned exercise replaced for one session.
+- `exercise_setups`: seat, pin and box heights, one per user and exercise.
+- `day_overrides`: what changed on one date (lift, rest, run, core). Null means as planned.
+- `cardio_logs`: runs, walks and machines. Fields: `logged_on`, `session`, `machine`, `minutes`, `km`, `avg_hr`, `notes` ("earned" when finished as planned), `speeds` (jsonb, `[{s, kmh, incline?}]` in order).
+- `routine_logs`: warm-ups, stretches and evening mobility, done or skipped.
+- `pain_logs`: a 0 to 3 score per day and context.
+
+`ink_items` shares this Supabase project but belongs to another app. Leave it alone.
 
 Views (read-only):
 
@@ -102,6 +114,16 @@ The Google Sheet must be shared as "Anyone with the link can view" for the fetch
 - Session UI: compact rows, one thumb on mobile. Auto-save on every set.
 - "Last time" hint queries `v_exercise_last_performed`.
 - Warmup sets excluded from PR calculations and default volume stats.
+- Plan notes carry codes the app reads (`src/lib/set-code.ts`). `[A1]` groups supersets, `Extra.` marks an optional row, `Steps:` drives a timer, `Start: 75/60 kg` is the first heavy and lighter weight.
+- `prescribed_reps` of "3, 4-5, 4-5, 4-5" means one heavy set, then lighter ones. Both climb on their own (`heavyPlan` in `src/lib/program/progression.ts`).
+- Weights are stored in the profile's `units`. Progression works in kg, so convert first.
+
+## Running
+
+- `src/lib/program/running.ts` builds every session and holds the ladders, six week blocks, light weeks and the test run.
+- `src/lib/program/belt.ts` works out what the treadmill really did: the plan plus every speed, walk and incline change. Distance and saved speeds both come from it.
+- `src/app/cardio/run-screen.tsx` is the full-screen view during a run. Check it at 393 x 660, nothing may overlap or scroll.
+- A run in progress (clock, changes, quick finish) lives in `localStorage` so a reload doesn't lose it. The finished run goes to `cardio_logs`.
 
 ## Writing style (READMEs, docs, UI copy, commit messages)
 
