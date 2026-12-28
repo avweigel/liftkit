@@ -5,6 +5,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { localToday } from "@/lib/local-date";
 import { easyEarnsAt, easyPaceEarned, finishedAsPlanned, KIND_FOR, kmhOf } from "@/lib/program/running";
+import { speedsSchema } from "@/lib/program/belt";
 import { EARNED, loadRunProfile } from "@/lib/running-data";
 
 const logSchema = z.object({
@@ -13,6 +14,8 @@ const logSchema = z.object({
   minutes: z.number().int().min(1).max(600).nullable(),
   // real distance when the pace was changed on the day
   km: z.number().min(0).max(100).nullable().optional(),
+  // the belt as it ran, changes included
+  speeds: speedsSchema.nullable().optional(),
 });
 
 export async function logCardio(input: z.input<typeof logSchema>) {
@@ -32,6 +35,7 @@ export async function logCardio(input: z.input<typeof logSchema>) {
     machine: parsed.machine,
     minutes: parsed.minutes,
     km: parsed.km ?? null,
+    speeds: parsed.speeds ?? null,
     notes: earned ? EARNED : null,
     place: parsed.machine === "outside" ? "outside" : "gym",
   });

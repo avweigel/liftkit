@@ -350,6 +350,8 @@ export type Session = {
   // the structure in one plain sentence
   plain: string;
   steps: Step[];
+  // the same session with a faster last run, when it's allowed one
+  finish?: Step[];
   // for outside: what to do, in words
   outside: string[];
 };
@@ -678,6 +680,22 @@ export function buildSession(
       if (i < rounds - 1) steps.push(walkStep(1));
     }
     const total = rungMinutes({ run, rounds });
+    // only the sunday run gets a quick finish. the long run's heart rate
+    // decides the easy pace, and the test has to be the same every time
+    const FINISH_S = 30;
+    const pieces = (run * 60) / FINISH_S;
+    const finish =
+      id === "easy" && !profile.light
+        ? [
+            ...steps.slice(0, -1),
+            ...Array.from({ length: pieces }, (_, i): Step => ({
+              label: `${r1(ramp(rounds - 1) + 0.1 * (i + 1))} km/h`,
+              sub: `Quick finish, ${i + 1} of ${pieces}`,
+              seconds: FINISH_S,
+              level: 6,
+            })),
+          ]
+        : undefined;
     const nextUp =
       next.run === run && next.rounds === rounds
         ? "The time stays the same from here. Your easy pace is what goes up."
@@ -697,6 +715,7 @@ export function buildSession(
           ? LIGHT_WHY
           : `${id === "long" ? "The run that does the most for your easy pace." : "Your second 5k of the week, and more easy minutes for your easy pace."} Slow down if heart rate passes ${z.easy[1]}, that still counts. ${nextUp}`,
       steps,
+      finish,
       outside: [
         `3 min walk, then ${rounds} rounds of run ${run} min, walk 1 min.`,
         `Start slower than ${easyPace} and make each run a little quicker. Heart rate under ${z.easy[1]} the whole way.`,

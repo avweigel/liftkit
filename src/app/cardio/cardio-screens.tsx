@@ -3,78 +3,12 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { logCardio } from "@/lib/actions/cardio";
-import { isTreadmill, MACHINE_NAMES, type Machine, type Session, type SessionId } from "@/lib/program/running";
+import { isTreadmill, MACHINE_NAMES, WALK_KMH, type Machine, type Session, type SessionId } from "@/lib/program/running";
+import { isRunStep, kmOf, offsetAt, shifted, speedOf, speedsRun, walkingAt, type PaceChange, type SpeedSegment } from "@/lib/program/belt";
 import { useContext } from "react";
 import { MeasurementContext } from "@/lib/display/units";
 import type { RunControls } from "./run-screen";
-import { CardioTimer, type CardioStep } from "../log/[sessionId]/cardio-timer";
-
-// a treadmill step's speed, when it has one
-const speedOf = (label: string) => {
-  const m = label.match(/^([\d.]+)\s*km\/h/);
-  return m ? Number(m[1]) : null;
-};
-// walks stay as walks. anything faster than a brisk walk is a run step
-const isRunStep = (st: CardioStep) => (speedOf(st.label) ?? 0) > 5.5;
-
-// the pace change applies to every run step, now and still to come, so
-// the plan on screen is the plan you're actually running
-const WALK_KMH = 4.5;
-function shifted(steps: CardioStep[], offsetKmh: number): CardioStep[] {
-  if (!offsetKmh) return steps;
-  return steps.map((st) => {
-    const v = speedOf(st.label);
-    if (v == null || !isRunStep(st)) return st;
-    const next = Math.max(3, Math.round((v + offsetKmh) * 10) / 10);
-    return { ...st, label: st.label.replace(/^[\d.]+\s*km\/h/, `${next} km/h`) };
-  });
-}
-
-// a pace change at a moment in the run. before the first change the
-// plan applies, after it the new offset holds until the next change.
-// walk: dropped to a walk at that moment, until the next change.
-type PaceChange = { at: number; kmh: number; walk?: boolean };
-const offsetAt = (changes: PaceChange[], t: number) => {
-  let o = 0;
-  for (const c of changes) if (c.at <= t) o = c.kmh;
-  return o;
-};
-const walkingAt = (changes: PaceChange[], t: number) => {
-  let w = false;
-  for (const c of changes) if (c.at <= t) w = !!c.walk;
-  return w;
-};
-
-// distance covered after a given number of elapsed seconds, with the
-// offset that was in force at each moment. a change made at minute 20
-// speeds up minutes 20 onward, not the 20 already run.
-function kmAfter(steps: CardioStep[], elapsedS: number, changes: PaceChange[]): number {
-  const cuts = new Set<number>([0, elapsedS, ...changes.map((c) => c.at)]);
-  let acc = 0;
-  for (const st of steps) {
-    acc += st.seconds;
-    cuts.add(acc);
-  }
-  const points = [...cuts].filter((t) => t >= 0 && t <= elapsedS).sort((a, b) => a - b);
-  let km = 0;
-  for (let i = 0; i + 1 < points.length; i++) {
-    const a = points[i];
-    const b = points[i + 1];
-    if (b <= a) continue;
-    let start = 0;
-    const st = steps.find((x) => {
-      const end = start + x.seconds;
-      const hit = a >= start && a < end;
-      start = end;
-      return hit;
-    });
-    const v = st ? speedOf(st.label) : null;
-    if (v == null) continue;
-    const speed = st && isRunStep(st) ? (walkingAt(changes, a) ? WALK_KMH : Math.max(3, v + offsetAt(changes, a))) : v;
-    km += (speed * (b - a)) / 3600;
-  }
-  return Math.round(km * 100) / 100;
-}
+import { CardioTimer } from "../log/[sessionId]/cardio-timer";
 
 const dayKey = (session: SessionId, machine: Machine, day: string) => `liftkit.cardio.${session}.${machine}.${day}`;
 
@@ -94,16 +28,17 @@ function useLog(session: SessionId, machine: Machine) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const log = (minutes: number, km?: number | null) => {
+  const log = (minutes: number, km?: number | null, speeds?: SpeedSegment[] | null) => {
     setError(null);
     startTransition(async () => {
       try {
-        await logCardio({ session, machine, minutes, km: km ?? null });
+        await logCardio({ session, machine, minutes, km: km ?? null, speeds: speeds?.length ? speeds : null });
         // logged means over: opening the run again starts clean
         try {
           const key = dayKey(session, machine, new Date().toISOString().slice(0, 10));
           window.localStorage.removeItem(key);
           window.localStorage.removeItem(`${key}.pace`);
+          window.localStorage.removeItem(`${key}.finish`);
         } catch {}
         router.push("/");
       } catch (e) {
@@ -158,11 +93,33 @@ export function CardioRun({
     } catch {}
   };
   const nudge = (d: number) => change(Math.round((offset + d) * 10) / 10, false);
-  const steps = useMemo(() => shifted(session.steps, offset), [session.steps, offset]);
-  const hasRunSteps = bySpeed && session.steps.some(isRunStep);
-  const kmSoFar = kmAfter(session.steps, elapsedS, changes);
+  // the quick finish is a choice for the day. it can be made until the last
+  // run starts, because that's when you know what your legs have left
+  const finishKey = `${dayKey(session.id, session.machine, day)}.finish`;
+  const [quick, setQuick] = useState(false);
+  useEffect(() => {
+    try {
+      // restoring from storage can only happen after mount
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      if (window.localStorage.getItem(finishKey) === "1") setQuick(true);
+    } catch {}
+  }, [finishKey]);
+  const chooseQuick = (on: boolean) => {
+    setQuick(on);
+    try {
+      if (on) window.localStorage.setItem(finishKey, "1");
+      else window.localStorage.removeItem(finishKey);
+    } catch {}
+  };
+  const plan = quick && session.finish ? session.finish : session.steps;
+  const canChooseFinish = !!session.finish && elapsedS < total - (session.steps.at(-1)?.seconds ?? 0);
+  const steps = useMemo(() => shifted(plan, offset), [plan, offset]);
+  const hasRunSteps = bySpeed && plan.some(isRunStep);
+  const speedsSoFar = speedsRun(plan, elapsedS, changes);
+  const kmSoFar = kmOf(speedsSoFar);
   // the rest of the run at the offset that holds now
-  const kmTotal = kmAfter(session.steps, total, changes);
+  const speedsTotal = speedsRun(plan, total, changes);
+  const kmTotal = kmOf(speedsTotal);
   // one press of the treadmill's own button. holding it down repeats
   const stepKmh = metric ? 0.1 : 0.16;
   const showKm = (km: number) => (metric ? `${km.toFixed(1)} km` : `${(km * 0.621371).toFixed(1)} mi`);
@@ -191,6 +148,8 @@ export function CardioRun({
   // the slope matters as much as the speed, so it sits right under it
   const slope = current?.label.match(/(\d+)%/)?.[1];
   const minutesDone = Math.max(1, Math.round(elapsedS / 60));
+  const finishRuns = session.finish?.slice(session.steps.length - 1).map((st) => speedOf(st.label) ?? 0) ?? [];
+  const finishLine = finishRuns.length ? `${showSpeed(finishRuns[0]).split(" ")[0]} to ${showSpeed(finishRuns.at(-1)!)}` : "";
   const controls: RunControls = {
     speed:
       hasRunSteps && belt != null
@@ -207,19 +166,28 @@ export function CardioRun({
     onWalk: hasRunSteps ? () => change(offset, !walking) : null,
     distance: hasRunSteps ? showKm(kmSoFar) : null,
     finishText: `Finish and log ${minutesDone} min`,
-    onFinish: () => log(minutesDone, hasRunSteps ? kmSoFar : null),
+    onFinish: () => log(minutesDone, hasRunSteps ? kmSoFar : null, hasRunSteps ? speedsSoFar : null),
     onDiscard: () => {
       elapsed.current = 0;
       setElapsedS(0);
       setChanges([]);
       setStarted(false);
+      setQuick(false);
       try {
+        window.localStorage.removeItem(finishKey);
         window.localStorage.removeItem(offsetKey);
       } catch {}
     },
     saving: pending,
     error,
-    pausedExtra: others.length > 0 ? (
+    pausedExtra: (
+      <>
+      {canChooseFinish && (
+        <button type="button" onClick={() => chooseQuick(!quick)} className="btn btn-secondary h-16 w-full text-[18px]">
+          {quick ? "Take out the quick finish" : `Add a quick finish, ${finishLine}`}
+        </button>
+      )}
+      {others.length > 0 && (
       <details className="w-full text-center">
         <summary className="inline-flex h-12 cursor-pointer list-none items-center px-4 text-[15px] font-semibold text-(--muted)">Switch machine, keep the time</summary>
         <div className="flex flex-wrap justify-center gap-2 pb-2">
@@ -230,11 +198,22 @@ export function CardioRun({
           ))}
         </div>
       </details>
-    ) : null,
+      )}
+      </>
+    ),
   };
 
   return (
     <div className="space-y-4">
+      {session.finish && (
+        <label className="flex min-h-14 cursor-pointer items-center justify-between gap-4 rounded-xl bg-(--surface-2) px-4 py-3">
+          <span>
+            <span className="block font-semibold">Quick finish</span>
+            <span className="block text-[14px] text-(--muted)">The last run goes {finishLine}, a notch every 30 s. Only if your legs feel good. You can also add it from pause.</span>
+          </span>
+          <input type="checkbox" checked={quick} disabled={!canChooseFinish} onChange={(e) => chooseQuick(e.target.checked)} className="h-6 w-6 shrink-0 accent-(--accent)" />
+        </label>
+      )}
       <CardioTimer
         big
         runControls={controls}
@@ -248,11 +227,11 @@ export function CardioRun({
           const sec = Math.floor(ms / 1000);
           setElapsedS((prev) => (prev === sec ? prev : sec));
         }}
-        onComplete={() => log(session.minutes, hasRunSteps ? kmTotal : null)}
+        onComplete={() => log(session.minutes, hasRunSteps ? kmTotal : null, hasRunSteps ? speedsTotal : null)}
       />
       <p className="text-[13px] text-(--muted)">
         {hasRunSteps
-          ? "Once it starts, big buttons change the speed or drop you to a walk. Pause to finish early. Heart rate wins: over the range, slow down."
+          ? "Once it starts, big buttons change the speed or drop you to a walk, and the app saves what you ran. Pause to finish early. Heart rate wins: over the range, slow down."
           : "Go by heart rate and feel. Pause to finish early. It logs itself when the timer ends."}
       </p>
       {others.length > 0 && (

@@ -12,6 +12,7 @@ export type CardioLog = {
   minutes: number | null;
   km?: number | null;
   avg_hr?: number | null;
+  speeds?: unknown;
 };
 
 // logs from before the running plan only have a kind

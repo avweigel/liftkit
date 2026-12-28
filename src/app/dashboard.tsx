@@ -2,6 +2,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { formatDayLabel } from "@/lib/display/format-day";
 import { isOptionalRow, parseSetCode } from "@/lib/set-code";
+import { RunSpeeds } from "./run-speeds";
 import { formatRxReps, formatSetsReps, heavyShape } from "@/lib/display/reps";
 import { preferredCooldown } from "@/lib/program/cooldowns";
 import { StartDayButton, StartOtherDayButton } from "./dashboard-start-button";
@@ -185,7 +186,7 @@ export async function Dashboard({ userId }: Props) {
   // a week of cardio, plus the day before monday so tuesday can see it
   const { data: cardioRows } = await supabase
     .from("cardio_logs")
-    .select("id, logged_on, kind, session, machine, minutes, km, avg_hr")
+    .select("id, logged_on, kind, session, machine, minutes, km, avg_hr, speeds")
     .eq("user_id", userId)
     .gte("logged_on", addDays(mondayIso, -1))
     .order("created_at", { ascending: true })
@@ -317,6 +318,7 @@ export async function Dashboard({ userId }: Props) {
   // pushes with walks and says nothing, finishing the reps is the measure
   const isEasyRun = (c: CardioLog) => sessionOf(c) === "easy" || sessionOf(c) === "long";
   const hrLog = [...(cardioRows ?? [])].reverse().filter(isEasyRun).find((c) => c.logged_on === local.iso || (c.logged_on === yesterday && c.avg_hr == null)) ?? null;
+  const speedLog = [...cardioWeek].reverse().find((c) => c.logged_on === local.iso && c.speeds != null) ?? null;
   const tomorrowRun = weekCardio.find((w) => w.weekday === nextWeekday(local.weekday)) ?? null;
 
   // the rail: seven days, what each holds, what's done
@@ -561,6 +563,8 @@ export async function Dashboard({ userId }: Props) {
           initial={hrLog.avg_hr ?? null}
         />
       )}
+
+      {speedLog && <RunSpeeds speeds={speedLog.speeds} />}
 
       {activePlan && <WeekCardio days={weekCardio} />}
 
