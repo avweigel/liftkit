@@ -9,6 +9,8 @@ export type RunControls = {
   speed: { shown: string; unit: string; stepText: string; planText: string; onSlower: () => void; onFaster: () => void } | null;
   walking: boolean;
   onWalk: (() => void) | null;
+  // something to switch on or off mid-run, without pausing
+  toggle: { label: string; on: boolean; onChange: (on: boolean) => void } | null;
   distance: string | null;
   finishText: string;
   onFinish: () => void;
@@ -73,6 +75,7 @@ export function RunScreen(p: Props) {
           {p.saving ? "Saving…" : p.finishText}
         </button>
         {p.error && <p className="text-center text-[15px] text-(--danger)">{p.error}</p>}
+        {p.toggle && <LiveToggle {...p.toggle} />}
         <div className="flex min-h-12 flex-wrap items-center justify-center gap-2">
           {p.pausedExtra}
           <button type="button" onClick={p.onReset} disabled={p.saving} className="h-12 px-4 text-[15px] font-semibold text-(--muted)">
@@ -103,6 +106,8 @@ export function RunScreen(p: Props) {
         <div className="num mt-3 text-[min(18vw,10vh)] leading-none">{p.stepLeft}</div>
         {p.nextLabel && <div className="mt-1 text-[19px] font-semibold">then {p.nextLabel}</div>}
       </div>
+
+      {p.toggle && <LiveToggle {...p.toggle} />}
 
       {p.speed && !p.walking && (
         <div className="grid h-[25vh] shrink-0 grid-cols-2 gap-3">
@@ -153,6 +158,25 @@ function RunMap({ steps, stepIndex, stepFraction, inverted = false }: { steps: C
         );
       })}
     </div>
+  );
+}
+
+// the whole row is the target, so it can be hit at a run
+function LiveToggle({ label, on, onChange }: { label: string; on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      onClick={() => onChange(!on)}
+      className="btn btn-secondary flex h-16 w-full shrink-0 items-center justify-between gap-3 px-5 text-[17px]"
+      style={{ borderRadius: 24 }}
+    >
+      <span className="truncate">{label}</span>
+      <span aria-hidden className={`flex h-8 w-14 shrink-0 items-center rounded-full p-1 transition-colors ${on ? "justify-end bg-(--accent)" : "justify-start bg-(--border)"}`}>
+        <span className="h-6 w-6 rounded-full bg-white" />
+      </span>
+    </button>
   );
 }
 

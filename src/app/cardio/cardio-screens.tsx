@@ -93,8 +93,9 @@ export function CardioRun({
     } catch {}
   };
   const nudge = (d: number) => change(Math.round((offset + d) * 10) / 10, false);
-  // the quick finish is a choice for the day. it can be made until the last
-  // run starts, because that's when you know what your legs have left
+  // the quick finish is a choice for the day. it stays open through the
+  // first notch of the last run, because that's when you know what your legs
+  // have left. after that, switching would jump the belt several notches
   const finishKey = `${dayKey(session.id, session.machine, day)}.finish`;
   const [quick, setQuick] = useState(false);
   useEffect(() => {
@@ -112,7 +113,7 @@ export function CardioRun({
     } catch {}
   };
   const plan = quick && session.finish ? session.finish : session.steps;
-  const canChooseFinish = !!session.finish && elapsedS < total - (session.steps.at(-1)?.seconds ?? 0);
+  const canChooseFinish = !!session.finish && elapsedS < total - (session.steps.at(-1)?.seconds ?? 0) + (session.finish.at(-1)?.seconds ?? 0);
   const steps = useMemo(() => shifted(plan, offset), [plan, offset]);
   const hasRunSteps = bySpeed && plan.some(isRunStep);
   const speedsSoFar = speedsRun(plan, elapsedS, changes);
@@ -163,6 +164,7 @@ export function CardioRun({
           }
         : null,
     walking,
+    toggle: canChooseFinish ? { label: `Quick finish, ${finishLine}`, on: quick, onChange: chooseQuick } : null,
     onWalk: hasRunSteps ? () => change(offset, !walking) : null,
     distance: hasRunSteps ? showKm(kmSoFar) : null,
     finishText: `Finish and log ${minutesDone} min`,
@@ -182,11 +184,6 @@ export function CardioRun({
     error,
     pausedExtra: (
       <>
-      {canChooseFinish && (
-        <button type="button" onClick={() => chooseQuick(!quick)} className="btn btn-secondary h-16 w-full text-[18px]">
-          {quick ? "Take out the quick finish" : `Add a quick finish, ${finishLine}`}
-        </button>
-      )}
       {others.length > 0 && (
       <details className="w-full text-center">
         <summary className="inline-flex h-12 cursor-pointer list-none items-center px-4 text-[15px] font-semibold text-(--muted)">Switch machine, keep the time</summary>
@@ -209,7 +206,7 @@ export function CardioRun({
         <label className="flex min-h-14 cursor-pointer items-center justify-between gap-4 rounded-xl bg-(--surface-2) px-4 py-3">
           <span>
             <span className="block font-semibold">Quick finish</span>
-            <span className="block text-[14px] text-(--muted)">The last run goes {finishLine}, a notch every 30 s. Only if your legs feel good. You can also add it from pause.</span>
+            <span className="block text-[14px] text-(--muted)">The last run goes {finishLine}, a notch every 30 s. Only if your legs feel good. You can switch it on or off while you run.</span>
           </span>
           <input type="checkbox" checked={quick} disabled={!canChooseFinish} onChange={(e) => chooseQuick(e.target.checked)} className="h-6 w-6 shrink-0 accent-(--accent)" />
         </label>
