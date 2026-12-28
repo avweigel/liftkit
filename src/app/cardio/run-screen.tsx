@@ -38,6 +38,7 @@ type Props = RunControls & {
   onNextStep: () => void;
 };
 
+// the switch takes a row, so the rest gives up a little height for it.
 // the whole phone while you're running. nothing scrolls, nothing is small,
 // and the two speed buttons fill the lower half so a bouncing thumb can't
 // miss. anything that ends or changes the session sits behind pause.
@@ -93,24 +94,24 @@ export function RunScreen(p: Props) {
       className={`${shell} transition-colors duration-200 ${p.flashing ? "bg-(--accent) text-(--accent-contrast)" : "bg-(--background)"}`}
       style={pad}
     >
-      <RunMap steps={p.steps} stepIndex={p.stepIndex} stepFraction={p.stepFraction} inverted={p.flashing} />
+      <RunMap steps={p.steps} stepIndex={p.stepIndex} stepFraction={p.stepFraction} inverted={p.flashing} low={!!p.toggle} />
       <div className="flex items-baseline justify-between text-[17px] font-semibold">
         <span>{p.totalLeft} left</span>
         {p.distance && <span>{p.distance}</span>}
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center text-center">
-        <div className="num text-[min(32vw,17vh)] leading-[0.9]">{p.speed ? p.speed.shown : step?.label}</div>
+        <div className={`num leading-[0.9] ${p.toggle ? "text-[min(32vw,13vh)]" : "text-[min(32vw,17vh)]"}`}>{p.speed ? p.speed.shown : step?.label}</div>
         {p.speed && <div className="text-[19px] font-semibold">{p.speed.unit}{p.walking ? ", walking" : p.speed.planText ? `, ${p.speed.planText}` : ""}</div>}
         {!p.speed && step?.sub && <div className="mt-2 text-[19px] font-semibold leading-snug">{step.sub}</div>}
-        <div className="num mt-3 text-[min(18vw,10vh)] leading-none">{p.stepLeft}</div>
+        <div className={`num leading-none ${p.toggle ? "mt-2 text-[min(18vw,8vh)]" : "mt-3 text-[min(18vw,10vh)]"}`}>{p.stepLeft}</div>
         {p.nextLabel && <div className="mt-1 text-[19px] font-semibold">then {p.nextLabel}</div>}
       </div>
 
       {p.toggle && <LiveToggle {...p.toggle} />}
 
       {p.speed && !p.walking && (
-        <div className="grid h-[25vh] shrink-0 grid-cols-2 gap-3">
+        <div className={`grid shrink-0 grid-cols-2 gap-3 ${p.toggle ? "h-[20vh]" : "h-[25vh]"}`}>
           <SpeedButton label="Slower" sign="−" amount={p.speed.stepText} onTap={p.speed.onSlower} />
           <SpeedButton label="Faster" sign="+" amount={p.speed.stepText} onTap={p.speed.onFaster} />
         </div>
@@ -135,7 +136,7 @@ export function RunScreen(p: Props) {
 
 // the whole run as a skyline: wide is long, tall is fast. behind you is
 // filled, the one you're in fills as you go, the rest is still to come.
-function RunMap({ steps, stepIndex, stepFraction, inverted = false }: { steps: CardioStep[]; stepIndex: number; stepFraction: number; inverted?: boolean }) {
+function RunMap({ steps, stepIndex, stepFraction, inverted = false, low = false }: { steps: CardioStep[]; stepIndex: number; stepFraction: number; inverted?: boolean; low?: boolean }) {
   if (steps.length === 0) return null;
   // the number on the label is the speed (or the incline on a hill walk).
   // stretched between slowest and fastest so a small climb still shows
@@ -143,7 +144,7 @@ function RunMap({ steps, stepIndex, stepFraction, inverted = false }: { steps: C
   const min = Math.min(...values);
   const span = Math.max(...values) - min || 1;
   return (
-    <div className="flex h-20 shrink-0 items-end gap-[3px]" aria-hidden>
+    <div className={`flex shrink-0 items-end gap-[3px] ${low ? "h-14" : "h-20"}`} aria-hidden>
       {steps.map((st, i) => {
         const now = i === stepIndex;
         const fill = i < stepIndex ? 1 : now ? stepFraction : 0;
@@ -169,7 +170,7 @@ function LiveToggle({ label, on, onChange }: { label: string; on: boolean; onCha
       role="switch"
       aria-checked={on}
       onClick={() => onChange(!on)}
-      className="btn btn-secondary flex h-16 w-full shrink-0 items-center justify-between gap-3 px-5 text-[17px]"
+      className="btn btn-secondary flex h-14 w-full shrink-0 items-center justify-between gap-3 px-5 text-[17px]"
       style={{ borderRadius: 24 }}
     >
       <span className="truncate">{label}</span>
