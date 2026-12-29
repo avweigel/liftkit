@@ -340,7 +340,10 @@ export function sinceLastGap<T extends { logged_on: string }>(logs: T[], todayIs
 
 // hill: set on the hill walk, where the slope is the plan and the speed
 // comes second
-export type Step = { label: string; sub: string; seconds: number; level: number; hill?: { incline: number; kmh: number; note: string } };
+export type Step = { label: string; sub: string; seconds: number; level: number; hill?: { kind: HillKind; incline: number; kmh: number; note: string } };
+// what a change on the hill walk carries over to: climbs to climbs, flats to
+// flats, and the warm-up and cool-down keep theirs to themselves
+export type HillKind = "climb" | "flat" | "ease";
 
 export type Session = {
   id: SessionId;
@@ -851,11 +854,11 @@ export function buildSession(
   const next = walkRung(walkLevel + 1);
   const climbs = (profile.legsToday ? [4, 5, 6, 8, 6, 5] : [6, 8, 10, 12, 10, 8]).map((inc) => inc + rung.extra);
   const flat = r1(rung.kmh + 0.5);
-  const walk: Step[] = [{ label: "2%", sub: `Warm-up. ${rung.kmh} km/h. ${hr("easy")}`, seconds: 180, level: 2, hill: { incline: 2, kmh: rung.kmh, note: `Warm-up. ${hr("easy")}` } }];
+  const walk: Step[] = [{ label: "2%", sub: `Warm-up. ${rung.kmh} km/h. ${hr("easy")}`, seconds: 180, level: 2, hill: { kind: "ease", incline: 2, kmh: rung.kmh, note: `Warm-up. ${hr("easy")}` } }];
   climbs.forEach((inc, i) => {
-    walk.push({ label: `${inc}%`, sub: `Climb ${i + 1} of ${climbs.length}. ${rung.kmh} km/h, hands off the rails. ${hr("easy")}`, seconds: 120, level: Math.min(9, inc), hill: { incline: inc, kmh: rung.kmh, note: `Climb ${i + 1} of ${climbs.length}, hands off the rails. ${hr("easy")}` } });
+    walk.push({ label: `${inc}%`, sub: `Climb ${i + 1} of ${climbs.length}. ${rung.kmh} km/h, hands off the rails. ${hr("easy")}`, seconds: 120, level: Math.min(9, inc), hill: { kind: "climb", incline: inc, kmh: rung.kmh, note: `Climb ${i + 1} of ${climbs.length}, hands off the rails. ${hr("easy")}` } });
     const last = i === climbs.length - 1;
-    walk.push({ label: "1%", sub: last ? `Cool down. ${rung.kmh} km/h` : `Flat and brisk. ${flat} km/h`, seconds: last ? 150 : 90, level: 2, hill: { incline: 1, kmh: last ? rung.kmh : flat, note: last ? "Cool down" : "Flat and brisk" } });
+    walk.push({ label: "1%", sub: last ? `Cool down. ${rung.kmh} km/h` : `Flat and brisk. ${flat} km/h`, seconds: last ? 150 : 90, level: 2, hill: { kind: last ? "ease" : "flat", incline: 1, kmh: last ? rung.kmh : flat, note: last ? "Cool down" : "Flat and brisk" } });
   });
   const nextUp = next.kmh > rung.kmh ? `the belt goes to ${next.kmh} km/h and the hills drop back` : "every hill is 1% steeper";
   return {

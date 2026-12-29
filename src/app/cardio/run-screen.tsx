@@ -7,7 +7,7 @@ import type { CardioStep } from "../log/[sessionId]/cardio-timer";
 export type RunControls = {
   // null when there's nothing to change (bike, rower). pair is the hill walk,
   // where speed and incline both change and neither can be the small print
-  speed: { pair?: Array<{ shown: string; unit: string; fresh: boolean }>; next?: string | null; shown: string; unit: string; cue: string | null; note: string | null; names: [string, string]; stepText: string; planText: string; onSlower: () => void; onFaster: () => void } | null;
+  speed: { pair?: Array<{ shown: string; unit: string; fresh: boolean; step: string; names: [string, string]; onDown: () => void; onUp: () => void }>; next?: string | null; shown: string; unit: string; cue: string | null; note: string | null; names: [string, string]; stepText: string; planText: string; onSlower: () => void; onFaster: () => void } | null;
   walking: boolean;
   onWalk: (() => void) | null;
   // something to switch on or off mid-run, without pausing
@@ -107,7 +107,7 @@ export function RunScreen(p: Props) {
         {p.speed?.pair ? (
           <div className="grid w-full grid-cols-2 gap-2">
             {p.speed.pair.map((n) => (
-              <div key={n.unit} className={n.fresh && !p.flashing ? "text-(--accent)" : ""}>
+              <div key={n.names[0]} className={n.fresh && !p.flashing ? "text-(--accent)" : ""}>
                 <div className="num text-[min(21vw,13vh)] leading-[0.9]">{n.shown}</div>
                 <div className="text-[19px] font-semibold">{n.unit}</div>
               </div>
@@ -126,7 +126,17 @@ export function RunScreen(p: Props) {
 
       {p.toggle && <LiveToggle {...p.toggle} />}
 
-      {p.speed && !p.walking && (
+      {p.speed?.pair && (
+        <div className="grid h-[20vh] shrink-0 grid-cols-2 gap-5">
+          {p.speed.pair.map((n) => (
+            <div key={n.names[0]} className="grid grid-cols-2 gap-2">
+              <SpeedButton label={n.names[0]} sign="−" amount={n.step} onTap={n.onDown} narrow />
+              <SpeedButton label={n.names[1]} sign="+" amount={n.step} onTap={n.onUp} narrow />
+            </div>
+          ))}
+        </div>
+      )}
+      {p.speed && !p.speed.pair && !p.walking && (
         <div className={`grid shrink-0 grid-cols-2 gap-3 ${compact ? "h-[20vh]" : "h-[25vh]"}`}>
           <SpeedButton label={p.speed.names[0]} sign="−" amount={p.speed.stepText} onTap={p.speed.onSlower} />
           <SpeedButton label={p.speed.names[1]} sign="+" amount={p.speed.stepText} onTap={p.speed.onFaster} />
@@ -198,7 +208,7 @@ function LiveToggle({ label, on, onChange }: { label: string; on: boolean; onCha
 }
 
 // a tap is 0.1, like the treadmill. holding it down keeps going.
-function SpeedButton({ label, sign, amount, onTap }: { label: string; sign: string; amount: string; onTap: () => void }) {
+function SpeedButton({ label, sign, amount, onTap, narrow = false }: { label: string; sign: string; amount: string; onTap: () => void; narrow?: boolean }) {
   const latest = useRef(onTap);
   useEffect(() => {
     latest.current = onTap;
@@ -235,11 +245,11 @@ function SpeedButton({ label, sign, amount, onTap }: { label: string; sign: stri
         if (!held.current) latest.current();
         held.current = false;
       }}
-      className="btn btn-secondary flex h-full flex-col items-center justify-center gap-0 [-webkit-touch-callout:none]"
+      className={`btn btn-secondary flex h-full flex-col items-center justify-center gap-0 [-webkit-touch-callout:none] ${narrow ? "px-0" : ""}`}
       style={{ borderRadius: 28 }}
       aria-label={`${label} by ${amount}`}
     >
-      <span className="text-[72px] font-semibold leading-[0.8]">{sign}</span>
+      <span className={`font-semibold leading-[0.8] ${narrow ? "text-[56px]" : "text-[72px]"}`}>{sign}</span>
       <span className="mt-3 text-[19px] font-semibold">{amount}</span>
     </button>
   );

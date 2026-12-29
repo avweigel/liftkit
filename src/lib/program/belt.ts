@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { WALK_KMH, type Step } from "./running";
+import { WALK_KMH, type HillKind, type Step } from "./running";
 
 export type BeltStep = { label: string; seconds: number; hill?: Step["hill"] };
 
@@ -28,7 +28,7 @@ export function shifted<T extends BeltStep>(steps: T[], offsetKmh: number): T[] 
 // walk: dropped to a walk at that moment, until the next change.
 // run: cut a planned walk short and started the next run early. it only
 // holds for that walk, the run after it is already in the plan.
-export type PaceChange = { at: number; kmh: number; walk?: boolean; run?: boolean; inc?: number; climb?: boolean };
+export type PaceChange = { at: number; kmh: number; walk?: boolean; run?: boolean; kind?: HillKind; inc?: number; by?: number };
 export const offsetAt = (changes: PaceChange[], t: number) => {
   let o = 0;
   for (const c of changes) if (c.at <= t) o = c.kmh;
@@ -64,23 +64,30 @@ export function beltAt(steps: BeltStep[], t: number, changes: PaceChange[]): { k
 
 export const INCLINE_STEP = 0.5;
 const MAX_INCLINE = 15;
-export const isClimb = (st: BeltStep) => (st.hill?.incline ?? 0) > 2;
+const MIN_WALK = 2;
+const MAX_WALK = 9;
 
-// a change made on a climb carries to the climbs after it, the way a speed
-// change carries to later runs. on the flat it's only for that stretch
-function inclineAt(st: BeltStep, start: number, t: number, changes: PaceChange[]): number {
-  const planned = st.hill?.incline ?? 0;
-  const by = changes.filter((c) => c.at <= t && c.inc != null && (isClimb(st) ? !!c.climb : !c.climb && c.at >= start)).at(-1)?.inc ?? 0;
-  return Math.min(MAX_INCLINE, Math.max(0, planned + by));
+// the slope and speed of a hill walk step at a moment. what's stored is the
+// distance from the plan, so the climbs keep their shape when you change one
+export function hillAt(st: BeltStep, start: number, t: number, changes: PaceChange[]): { incline: number; kmh: number } {
+  const hill = st.hill ?? { kind: "ease", incline: 0, kmh: 0 };
+  const last = changes.filter((c) => c.at <= t && c.kind === hill.kind && (hill.kind !== "ease" || c.at >= start)).at(-1);
+  return {
+    incline: Math.min(MAX_INCLINE, Math.max(0, hill.incline + (last?.inc ?? 0))),
+    kmh: Math.round(Math.min(MAX_WALK, Math.max(MIN_WALK, hill.kmh + (last?.by ?? 0))) * 100) / 100,
+  };
 }
 
-// the plan at the slopes that hold right now, for the screen
+// the plan as it stands right now, changes carried forward, for the screen
 export function hillPlan<T extends BeltStep>(steps: T[], t: number, changes: PaceChange[]): T[] {
+  const made = changes.filter((c) => c.at <= t);
   let start = 0;
   return steps.map((st) => {
     const from = start;
     start += st.seconds;
-    return st.hill ? { ...st, label: `${inclineAt(st, from, Math.max(t, from), changes.filter((c) => c.at <= t))}%` } : st;
+    if (!st.hill) return st;
+    const now = hillAt(st, from, Math.max(t, from), made);
+    return { ...st, label: `${now.incline}%`, hill: { ...st.hill, kmh: now.kmh } };
   });
 }
 
@@ -103,8 +110,9 @@ export function speedsRun(steps: BeltStep[], elapsedS: number, changes: PaceChan
         const at = cuts[i];
         const s = cuts[i + 1] - at;
         if (s <= 0) continue;
-        const incline = st.hill ? inclineAt(st, start, at, changes) : Number(st.label.match(/([\d.]+)%/)?.[1] ?? 0);
-        const seg: SpeedSegment = { s, kmh: st.hill ? v : (beltAt(steps, at, changes).kmh ?? v), ...(incline ? { incline } : {}) };
+        const hill = st.hill ? hillAt(st, start, at, changes) : null;
+        const incline = hill ? hill.incline : Number(st.label.match(/([\d.]+)%/)?.[1] ?? 0);
+        const seg: SpeedSegment = { s, kmh: hill ? hill.kmh : (beltAt(steps, at, changes).kmh ?? v), ...(incline ? { incline } : {}) };
         const last = out.at(-1);
         if (last && last.kmh === seg.kmh && last.incline === seg.incline) last.s += s;
         else out.push(seg);
@@ -139,7 +147,7 @@ export function runsIn(speeds: SpeedSegment[]): Array<{ from: number; to: number
 }
 
 // the climbs of a hill walk, one line each, flats left out
-export function climbsIn(speeds: SpeedSegment[]): Array<{ from: number; to: number }> {
+export function climbsIn(speeds: SpeedSegment[]): Array<{ from: number; to: number; kmh: number }> {
   const climbs: SpeedSegment[][] = [];
   let open = false;
   for (const x of speeds) {
@@ -153,6 +161,11 @@ export function climbsIn(speeds: SpeedSegment[]): Array<{ from: number; to: numb
   return climbs.map((c) => {
     const held = c.filter((x) => x.s >= SETTLE_S);
     const real = held.length > 0 ? held : c;
-    return { from: real[0].incline!, to: real.at(-1)!.incline! };
+    const seconds = real.reduce((n, x) => n + x.s, 0);
+    return { from: real[0].incline!, to: real.at(-1)!.incline!, kmh: real.reduce((n, x) => n + x.kmh * x.s, 0) / seconds };
   });
 }
+
+// a hill walk keeps changing its slope. hill sprints have one slope and the
+// flat, and a walker pushing past running speed is still walking
+export const isHillWalk = (speeds: SpeedSegment[]) => new Set(speeds.map((x) => x.incline ?? 0)).size > 2;

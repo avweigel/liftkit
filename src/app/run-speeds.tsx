@@ -2,7 +2,7 @@
 
 import { useContext } from "react";
 import { MeasurementContext } from "@/lib/display/units";
-import { climbsIn, runsIn, speedsSchema } from "@/lib/program/belt";
+import { climbsIn, isHillWalk, runsIn, speedsSchema } from "@/lib/program/belt";
 
 // a finished run by its speeds: wide is long, tall is fast, then one
 // number per run so two weeks can be compared
@@ -12,7 +12,8 @@ export function RunSpeeds({ speeds, bare = false }: { speeds: unknown; bare?: bo
   if (!parsed.success || parsed.data.length === 0) return null;
   const segs = parsed.data;
   const runs = runsIn(segs);
-  if (runs.length === 0) {
+  const show = (kmh: number) => (metric ? kmh : kmh * 0.621371).toFixed(1);
+  if (runs.length === 0 || isHillWalk(segs)) {
     const climbs = climbsIn(segs);
     if (climbs.length === 0) return null;
     const top = Math.max(...climbs.flatMap((c) => [c.from, c.to]));
@@ -20,13 +21,12 @@ export function RunSpeeds({ speeds, bare = false }: { speeds: unknown; bare?: bo
       <Shape
         bare={bare}
         title="Hills you walked"
-        unit="incline"
+        unit={`incline at ${metric ? "km/h" : "mph"}`}
         bars={segs.map((x) => ({ s: x.s, value: x.incline ?? 0, strong: (x.incline ?? 0) > 3 }))}
-        items={climbs.map((c) => ({ text: c.from === c.to ? `${c.from}%` : `${c.from} to ${c.to}%`, wide: c.from !== c.to, best: c.from === top || c.to === top }))}
+        items={climbs.map((c) => ({ text: `${c.from === c.to ? `${c.from}%` : `${c.from} to ${c.to}%`} at ${show(c.kmh)}`, wide: c.from !== c.to, best: c.from === top || c.to === top }))}
       />
     );
   }
-  const show = (kmh: number) => (metric ? kmh : kmh * 0.621371).toFixed(1);
   const top = Math.max(...runs.flatMap((r) => [r.from, r.to]));
   return (
     <Shape

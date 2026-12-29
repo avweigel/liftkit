@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { logCardio } from "@/lib/actions/cardio";
 import { isTreadmill, MACHINE_NAMES, type Machine, type Session, type SessionId } from "@/lib/program/running";
-import { beltAt, hillPlan, INCLINE_STEP, isClimb, isRunStep, kmOf, offsetAt, shifted, speedOf, speedsRun, walkingAt, type PaceChange, type SpeedSegment } from "@/lib/program/belt";
+import { beltAt, hillAt, hillPlan, INCLINE_STEP, isRunStep, kmOf, offsetAt, shifted, speedOf, speedsRun, walkingAt, type PaceChange, type SpeedSegment } from "@/lib/program/belt";
 import { useContext } from "react";
 import { MeasurementContext } from "@/lib/display/units";
 import type { RunControls } from "./run-screen";
@@ -165,8 +165,6 @@ export function CardioRun({
     }
     return null;
   })();
-  // the hill walk's buttons move the slope. what's stored is the distance
-  // from the plan, so later climbs keep their shape
   const hill = isHill ? current?.hill : undefined;
   const at = steps.indexOf(current as (typeof steps)[number]);
   const nextHill = isHill ? steps[at + 1] : undefined;
@@ -174,11 +172,16 @@ export function CardioRun({
   const justChanged = !!hill && inStep < SLOPE_CUE_S;
   const lastHill = at > 0 ? steps[at - 1] : undefined;
   const hillBy = hill ? slope - hill.incline : 0;
-  const tilt = (d: number) => {
-    if (!hill || !current) return;
-    const to = Math.min(15, Math.max(0, slope + d));
-    change(0, { inc: to - hill.incline, climb: isClimb(current) });
+  const plannedStep = isHill ? plan[at] : undefined;
+  const hillSpeedBy = hill && plannedStep?.hill ? Math.round((hill.kmh - plannedStep.hill.kmh) * 100) / 100 : 0;
+  // speed and slope are stored together, so changing one keeps the other
+  const adjust = (d: { kmh?: number; incline?: number }) => {
+    if (!hill || !plannedStep?.hill) return;
+    const want = { kind: hill.kind, inc: hillBy + (d.incline ?? 0), by: hillSpeedBy + (d.kmh ?? 0) };
+    const got = hillAt(plannedStep, 0, 0, [{ at: 0, kmh: 0, ...want }]);
+    change(0, { kind: hill.kind, inc: got.incline - plannedStep.hill.incline, by: got.kmh - plannedStep.hill.kmh });
   };
+  const speedDelta = `${hillSpeedBy > 0 ? "+" : "−"}${showSpeed(Math.abs(hillSpeedBy)).split(" ")[0]}`;
   const measured = hasRunSteps || isHill;
   const minutesDone = Math.max(1, Math.round(elapsedS / 60));
   const finishRuns = session.finish?.slice(session.steps.length - 1).map((st) => speedOf(st.label) ?? 0) ?? [];
@@ -189,8 +192,8 @@ export function CardioRun({
           shown: `${slope}%`,
           unit: "incline",
           pair: [
-            { shown: showSpeed(hill.kmh).split(" ")[0], unit: showSpeed(hill.kmh).split(" ")[1], fresh: justChanged && lastHill?.hill?.kmh !== hill.kmh },
-            { shown: `${slope}%`, unit: hillBy === 0 ? "incline" : `incline, ${hillBy > 0 ? "+" : "−"}${Math.abs(hillBy)}%`, fresh: justChanged && inclineOf(lastHill) !== slope },
+            { shown: showSpeed(hill.kmh).split(" ")[0], unit: `${showSpeed(hill.kmh).split(" ")[1]}${hillSpeedBy === 0 ? "" : `, ${speedDelta}`}`, step: "0.1", names: ["Slower", "Faster"], onDown: () => adjust({ kmh: -stepKmh }), onUp: () => adjust({ kmh: stepKmh }), fresh: justChanged && lastHill?.hill?.kmh !== hill.kmh },
+            { shown: `${slope}%`, unit: hillBy === 0 ? "incline" : `incline, ${hillBy > 0 ? "+" : "−"}${Math.abs(hillBy)}%`, step: `${INCLINE_STEP}%`, names: ["Lower", "Steeper"], onDown: () => adjust({ incline: -INCLINE_STEP }), onUp: () => adjust({ incline: INCLINE_STEP }), fresh: justChanged && inclineOf(lastHill) !== slope },
           ],
           next: nextHill?.hill ? `${showSpeed(nextHill.hill.kmh)} at ${inclineOf(nextHill)}%` : null,
           // one line, two jobs: what to set while it's new, then what it's for
@@ -198,8 +201,8 @@ export function CardioRun({
           note: justChanged ? null : hill.note,
           stepText: `${INCLINE_STEP}%`,
           planText: hillBy === 0 ? "" : `${hillBy > 0 ? "+" : "−"}${Math.abs(hillBy)}% from plan`,
-          onSlower: () => tilt(-INCLINE_STEP),
-          onFaster: () => tilt(INCLINE_STEP),
+          onSlower: () => adjust({ incline: -INCLINE_STEP }),
+          onFaster: () => adjust({ incline: INCLINE_STEP }),
           names: ["Lower", "Steeper"],
         }
       : hasRunSteps && belt != null
@@ -284,7 +287,7 @@ export function CardioRun({
         {hasRunSteps
           ? "Once it starts, big buttons change the speed or drop you to a walk, and the app saves what you ran. Pause to finish early. Heart rate wins: over the range, slow down."
           : isHill
-            ? "Once it starts, big buttons change the incline, and the app saves what you walked. Pause to finish early. Heart rate wins: over the range, go lower."
+            ? "Once it starts, big buttons change the speed and incline, and the app saves what you walked. Pause to finish early. Heart rate wins: over the range, ease off."
             : "Go by heart rate and feel. Pause to finish early. It logs itself when the timer ends."}
       </p>
       {others.length > 0 && (
