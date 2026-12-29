@@ -5,9 +5,9 @@ import type { CardioStep } from "../log/[sessionId]/cardio-timer";
 
 // what the page knows about the run: speeds, distance, how to end it
 export type RunControls = {
-  // null when there's nothing to change (bike, rower). on the hill walk the
-  // number is the incline
-  speed: { shown: string; unit: string; cue: string | null; note: string | null; names: [string, string]; stepText: string; planText: string; onSlower: () => void; onFaster: () => void } | null;
+  // null when there's nothing to change (bike, rower). pair is the hill walk,
+  // where speed and incline both change and neither can be the small print
+  speed: { pair?: Array<{ shown: string; unit: string; fresh: boolean }>; next?: string | null; shown: string; unit: string; cue: string | null; note: string | null; names: [string, string]; stepText: string; planText: string; onSlower: () => void; onFaster: () => void } | null;
   walking: boolean;
   onWalk: (() => void) | null;
   // something to switch on or off mid-run, without pausing
@@ -104,13 +104,24 @@ export function RunScreen(p: Props) {
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center text-center">
+        {p.speed?.pair ? (
+          <div className="grid w-full grid-cols-2 gap-2">
+            {p.speed.pair.map((n) => (
+              <div key={n.unit} className={n.fresh && !p.flashing ? "text-(--accent)" : ""}>
+                <div className="num text-[min(21vw,13vh)] leading-[0.9]">{n.shown}</div>
+                <div className="text-[19px] font-semibold">{n.unit}</div>
+              </div>
+            ))}
+          </div>
+        ) : (
         <div className={`num leading-[0.9] ${compact ? "text-[min(32vw,13vh)]" : "text-[min(32vw,17vh)]"}`}>{p.speed ? p.speed.shown : step?.label}</div>
-        {p.speed && <div className="text-[19px] font-semibold">{p.speed.unit}{p.walking ? ", walking" : p.speed.planText ? `, ${p.speed.planText}` : ""}</div>}
+        )}
+        {p.speed && !p.speed.pair && <div className="text-[19px] font-semibold">{p.speed.unit}{p.walking ? ", walking" : p.speed.planText ? `, ${p.speed.planText}` : ""}</div>}
         {p.speed?.cue && <div className={`mt-1 text-[22px] font-semibold ${p.flashing ? "" : "text-(--accent)"}`}>{p.speed.cue}</div>}
         {p.speed?.note && <div className="mt-1 max-w-[20rem] text-[16px] leading-snug">{p.speed.note}</div>}
         {!p.speed && step?.sub && <div className="mt-2 text-[19px] font-semibold leading-snug">{step.sub}</div>}
         <div className={`num leading-none ${compact ? "mt-2 text-[min(18vw,8vh)]" : "mt-3 text-[min(18vw,10vh)]"}`}>{p.stepLeft}</div>
-        {p.nextLabel && <div className="mt-1 text-[19px] font-semibold">then {p.nextLabel}{backToFlat ? ", 0%" : ""}</div>}
+        {p.nextLabel && <div className="mt-1 text-[19px] font-semibold">then {p.speed?.next ?? p.nextLabel}{backToFlat ? ", 0%" : ""}</div>}
       </div>
 
       {p.toggle && <LiveToggle {...p.toggle} />}

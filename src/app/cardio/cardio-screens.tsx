@@ -168,6 +168,11 @@ export function CardioRun({
   // the hill walk's buttons move the slope. what's stored is the distance
   // from the plan, so later climbs keep their shape
   const hill = isHill ? current?.hill : undefined;
+  const at = steps.indexOf(current as (typeof steps)[number]);
+  const nextHill = isHill ? steps[at + 1] : undefined;
+  const inStep = elapsedS - steps.slice(0, Math.max(0, at)).reduce((n, st) => n + st.seconds, 0);
+  const justChanged = !!hill && inStep < SLOPE_CUE_S;
+  const lastHill = at > 0 ? steps[at - 1] : undefined;
   const hillBy = hill ? slope - hill.incline : 0;
   const tilt = (d: number) => {
     if (!hill || !current) return;
@@ -182,9 +187,15 @@ export function CardioRun({
     speed: hill
       ? {
           shown: `${slope}%`,
-          unit: `incline, ${showSpeed(hill.kmh)}`,
-          cue: null,
-          note: hill.note,
+          unit: "incline",
+          pair: [
+            { shown: showSpeed(hill.kmh).split(" ")[0], unit: showSpeed(hill.kmh).split(" ")[1], fresh: justChanged && lastHill?.hill?.kmh !== hill.kmh },
+            { shown: `${slope}%`, unit: hillBy === 0 ? "incline" : `incline, ${hillBy > 0 ? "+" : "−"}${Math.abs(hillBy)}%`, fresh: justChanged && inclineOf(lastHill) !== slope },
+          ],
+          next: nextHill?.hill ? `${showSpeed(nextHill.hill.kmh)} at ${inclineOf(nextHill)}%` : null,
+          // one line, two jobs: what to set while it's new, then what it's for
+          cue: justChanged ? `Set ${showSpeed(hill.kmh)} and ${slope}%` : null,
+          note: justChanged ? null : hill.note,
           stepText: `${INCLINE_STEP}%`,
           planText: hillBy === 0 ? "" : `${hillBy > 0 ? "+" : "−"}${Math.abs(hillBy)}% from plan`,
           onSlower: () => tilt(-INCLINE_STEP),
