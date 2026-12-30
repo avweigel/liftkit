@@ -1,7 +1,15 @@
 import { z } from "zod";
 import { WALK_KMH, type HillKind, type Step } from "./running";
 
-export type BeltStep = { label: string; seconds: number; hill?: Step["hill"] };
+export type BeltStep = { label: string; seconds: number; level?: number; hill?: Step["hill"] };
+
+// what a speed change carries over to. pushing a sprint says nothing about
+// the easy running after it, so each kind keeps its own offset
+export type Pace = "hard" | "easy" | "down";
+export const paceOf = (st: BeltStep | undefined): Pace => {
+  const level = st?.level ?? 4;
+  return level >= 8 ? "hard" : level <= 2 ? "down" : "easy";
+};
 
 // a treadmill step's speed, when it has one
 export const speedOf = (label: string) => {
@@ -11,27 +19,28 @@ export const speedOf = (label: string) => {
 // walks stay as walks. anything faster than a brisk walk is a run step
 export const isRunStep = (st: BeltStep) => (speedOf(st.label) ?? 0) > 5.5;
 
-// the pace change applies to every run step, now and still to come, so
-// the plan on screen is the plan you're actually running
-export function shifted<T extends BeltStep>(steps: T[], offsetKmh: number): T[] {
-  if (!offsetKmh) return steps;
+// the changes so far applied to every run step they hold for, so the plan
+// on screen is the plan you're actually running
+export function shifted<T extends BeltStep>(steps: T[], changes: PaceChange[], t: number): T[] {
   return steps.map((st) => {
     const v = speedOf(st.label);
-    if (v == null || !isRunStep(st)) return st;
+    const offsetKmh = offsetAt(changes, t, paceOf(st));
+    if (v == null || !isRunStep(st) || !offsetKmh) return st;
     const next = Math.max(3, Math.round((v + offsetKmh) * 10) / 10);
     return { ...st, label: st.label.replace(/^[\d.]+\s*km\/h/, `${next} km/h`) };
   });
 }
 
 // a pace change at a moment in the run. before the first change the
-// plan applies, after it the new offset holds until the next change.
+// plan applies, after it the new offset holds until the next change made at
+// the same pace.
 // walk: dropped to a walk at that moment, until the next change.
 // run: cut a planned walk short and started the next run early. it only
 // holds for that walk, the run after it is already in the plan.
-export type PaceChange = { at: number; kmh: number; walk?: boolean; run?: boolean; kind?: HillKind; inc?: number; by?: number };
-export const offsetAt = (changes: PaceChange[], t: number) => {
+export type PaceChange = { at: number; kmh: number; pace?: Pace; walk?: boolean; run?: boolean; kind?: HillKind; inc?: number; by?: number };
+export const offsetAt = (changes: PaceChange[], t: number, pace: Pace) => {
   let o = 0;
-  for (const c of changes) if (c.at <= t) o = c.kmh;
+  for (const c of changes) if (c.at <= t && (c.pace ?? pace) === pace) o = c.kmh;
   return o;
 };
 export const walkingAt = (changes: PaceChange[], t: number) => {
@@ -39,6 +48,14 @@ export const walkingAt = (changes: PaceChange[], t: number) => {
   for (const c of changes) if (c.at <= t) w = !!c.walk;
   return w;
 };
+
+// the pace a change made now belongs to. on a walk that's the run it leads to
+export function paceAt(steps: BeltStep[], t: number): Pace {
+  let start = 0;
+  let i = 0;
+  while (i < steps.length - 1 && t >= start + steps[i].seconds) start += steps[i++].seconds;
+  return paceOf(steps.slice(i).find(isRunStep) ?? steps[i]);
+}
 
 // what the belt should read at a moment: the plan plus everything changed
 // on the day. early says a planned walk was cut short
@@ -49,14 +66,14 @@ export function beltAt(steps: BeltStep[], t: number, changes: PaceChange[]): { k
   const st = steps[i];
   const v = st ? speedOf(st.label) : null;
   if (!st || v == null) return { kmh: null, walking: false, early: false, canRun: false };
-  const at = (kmh: number) => Math.max(3, Math.round((kmh + offsetAt(changes, t)) * 100) / 100);
+  const at = (kmh: number, step: BeltStep) => Math.max(3, Math.round((kmh + offsetAt(changes, t, paceOf(step))) * 100) / 100);
   if (isRunStep(st)) {
     const walking = walkingAt(changes, t);
-    return { kmh: walking ? WALK_KMH : at(v), walking, early: false, canRun: true };
+    return { kmh: walking ? WALK_KMH : at(v, st), walking, early: false, canRun: true };
   }
   const next = steps.slice(i + 1).find(isRunStep);
   const last = changes.filter((c) => c.at <= t).at(-1);
-  if (next && last?.run && last.at >= start) return { kmh: at(speedOf(next.label)!), walking: false, early: true, canRun: true };
+  if (next && last?.run && last.at >= start) return { kmh: at(speedOf(next.label)!, next), walking: false, early: true, canRun: true };
   return { kmh: v, walking: true, early: false, canRun: !!next };
 }
 

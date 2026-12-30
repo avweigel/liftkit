@@ -1,10 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { logCardio } from "@/lib/actions/cardio";
 import { isTreadmill, MACHINE_NAMES, type Machine, type Session, type SessionId } from "@/lib/program/running";
-import { beltAt, hillAt, hillPlan, INCLINE_STEP, isRunStep, kmOf, offsetAt, shifted, speedOf, speedsRun, walkingAt, type PaceChange, type SpeedSegment } from "@/lib/program/belt";
+import { beltAt, hillAt, hillPlan, INCLINE_STEP, isRunStep, kmOf, offsetAt, paceAt, shifted, speedOf, speedsRun, walkingAt, type PaceChange, type SpeedSegment } from "@/lib/program/belt";
 import { useContext } from "react";
 import { MeasurementContext } from "@/lib/display/units";
 import type { RunControls } from "./run-screen";
@@ -80,10 +80,9 @@ export function CardioRun({
     } catch {}
   }, [offsetKey]);
   const [elapsedS, setElapsedS] = useState(0);
-  const offset = offsetAt(changes, elapsedS);
   const change = (kmh: number, how: Omit<PaceChange, "at" | "kmh"> = {}) => {
     const at = Math.floor(elapsed.current / 1000);
-    const list = [...changes.filter((c) => c.at < at), { at, kmh, ...how }];
+    const list = [...changes.filter((c) => c.at < at), { at, kmh, ...(isHill ? {} : { pace }), ...how }];
     setChanges(list);
     // read the new speed back at once, not at the next tick
     setElapsedS(at);
@@ -113,7 +112,9 @@ export function CardioRun({
   const plan = quick && session.finish ? session.finish : session.steps;
   const canChooseFinish = !!session.finish && elapsedS < total - (session.steps.at(-1)?.seconds ?? 0) + (session.finish.at(-1)?.seconds ?? 0);
   const isHill = plan.some((st) => st.hill);
-  const steps = useMemo(() => (isHill ? hillPlan(plan, elapsedS, changes) : shifted(plan, offset)), [isHill, plan, offset, elapsedS, changes]);
+  const steps = isHill ? hillPlan(plan, elapsedS, changes) : shifted(plan, changes, elapsedS);
+  const pace = paceAt(plan, elapsedS);
+  const offset = offsetAt(changes, elapsedS, pace);
   const hasRunSteps = bySpeed && plan.some(isRunStep);
   const speedsSoFar = speedsRun(plan, elapsedS, changes);
   const kmSoFar = kmOf(speedsSoFar);
@@ -123,7 +124,7 @@ export function CardioRun({
   // a walk you tapped is a break, not the plan for the rest of the run, so
   // the estimate has you running again from here
   const tappedWalk = walkingAt(changes, elapsedS);
-  const kmExpected = tappedWalk ? kmOf(speedsRun(plan, total, [...changes, { at: elapsedS + 1, kmh: offset }])) : kmTotal;
+  const kmExpected = tappedWalk ? kmOf(speedsRun(plan, total, [...changes, { at: elapsedS + 1, kmh: offset, pace }])) : kmTotal;
   const { kmh: belt, walking, early, canRun } = beltAt(plan, elapsedS, changes);
   const nudge = (d: number) => change(Math.round((offset + d) * 10) / 10, { run: early });
   // one press of the treadmill's own button. holding it down repeats
