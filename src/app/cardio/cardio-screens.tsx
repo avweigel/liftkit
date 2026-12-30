@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { logCardio } from "@/lib/actions/cardio";
 import { isTreadmill, MACHINE_NAMES, type Machine, type Session, type SessionId } from "@/lib/program/running";
-import { beltAt, hillAt, hillPlan, INCLINE_STEP, isRunStep, kmOf, offsetAt, paceAt, shifted, speedOf, speedsRun, walkingAt, type PaceChange, type SpeedSegment } from "@/lib/program/belt";
+import { beltAt, hillAt, hillPlan, INCLINE_STEP, inclineOf, isRunStep, kmOf, offsetAt, paceAt, shifted, slopeOf, speedOf, speedsRun, tiltAt, walkingAt, type PaceChange, type SpeedSegment } from "@/lib/program/belt";
 import { useContext } from "react";
 import { MeasurementContext } from "@/lib/display/units";
 import type { RunControls } from "./run-screen";
@@ -82,7 +82,10 @@ export function CardioRun({
   const [elapsedS, setElapsedS] = useState(0);
   const change = (kmh: number, how: Omit<PaceChange, "at" | "kmh"> = {}) => {
     const at = Math.floor(elapsed.current / 1000);
-    const list = [...changes.filter((c) => c.at < at), { at, kmh, ...(isHill ? {} : { pace }), ...how }];
+    // speed and incline can both be tapped within a second, so a second tap
+    // adds to the first one's record instead of replacing it
+    const same = changes.find((c) => c.at === at);
+    const list = [...changes.filter((c) => c.at < at), { ...same, walk: undefined, run: undefined, at, kmh, ...(isHill ? {} : { pace }), ...how }];
     setChanges(list);
     // read the new speed back at once, not at the next tick
     setElapsedS(at);
@@ -131,7 +134,6 @@ export function CardioRun({
   const stepKmh = metric ? 0.1 : 0.16;
   const showKm = (km: number) => (metric ? `${km.toFixed(1)} km` : `${(km * 0.621371).toFixed(1)} mi`);
   const showSpeed = (kmh: number) => (metric ? `${kmh.toFixed(1)} km/h` : `${(kmh * 0.621371).toFixed(1)} mph`);
-  const showOffset = `${offset > 0 ? "+" : "−"}${showSpeed(Math.abs(offset))}`;
   // the step you're in and the speed the belt should read right now
   const current = (() => {
     let start = 0;
@@ -151,72 +153,58 @@ export function CardioRun({
 
   const tappedInRun = tappedWalk && !!current && isRunStep(current);
   const [beltNumber, beltUnit] = belt == null ? ["", ""] : showSpeed(belt).split(" ");
-  // the slope matters as much as the speed, so it sits right under it
-  const inclineOf = (st?: { label: string }) => Number(st?.label.match(/([\d.]+)%/)?.[1] ?? 0);
-  const slope = inclineOf(current);
-  // the belt doesn't change its own slope, so say so when it's time. long
-  // enough to reach over and hold the button, then it gets out of the way
-  const SLOPE_CUE_S = 30;
-  const slopeCue = (() => {
-    let start = 0;
-    for (let i = 0; i < steps.length; i++) {
-      if (elapsedS < start + steps[i].seconds)
-        return i > 0 && inclineOf(steps[i]) !== inclineOf(steps[i - 1]) && elapsedS - start < SLOPE_CUE_S ? `Set the incline to ${inclineOf(steps[i])}%` : null;
-      start += steps[i].seconds;
-    }
-    return null;
-  })();
-  const hill = isHill ? current?.hill : undefined;
   const at = steps.indexOf(current as (typeof steps)[number]);
-  const nextHill = isHill ? steps[at + 1] : undefined;
+  const nextStep = steps[at + 1];
+  const lastStep = at > 0 ? steps[at - 1] : undefined;
   const inStep = elapsedS - steps.slice(0, Math.max(0, at)).reduce((n, st) => n + st.seconds, 0);
-  const justChanged = !!hill && inStep < SLOPE_CUE_S;
-  const lastHill = at > 0 ? steps[at - 1] : undefined;
-  const hillBy = hill ? slope - hill.incline : 0;
-  const plannedStep = isHill ? plan[at] : undefined;
+  const hill = isHill ? current?.hill : undefined;
+  const slopeNow = (st?: (typeof steps)[number]) => (st?.hill ? parseFloat(st.label) : inclineOf(st, changes, elapsedS));
+  const incline = slopeNow(current);
+  // the belt doesn't tilt itself, and it's easy to miss at a run. the whole
+  // incline row lights up for as long as it takes to reach over and set it
+  const CUE_S = 20;
+  const inclineMoved = inStep < CUE_S && (at === 0 ? incline > 0 : slopeNow(lastStep) !== incline);
+  const plannedStep = plan[at];
+  const hillBy = hill && plannedStep?.hill ? incline - plannedStep.hill.incline : 0;
   const hillSpeedBy = hill && plannedStep?.hill ? Math.round((hill.kmh - plannedStep.hill.kmh) * 100) / 100 : 0;
-  // speed and slope are stored together, so changing one keeps the other
+  // on the hill walk speed and slope are stored together, so changing one
+  // keeps the other
   const adjust = (d: { kmh?: number; incline?: number }) => {
     if (!hill || !plannedStep?.hill) return;
     const want = { kind: hill.kind, inc: hillBy + (d.incline ?? 0), by: hillSpeedBy + (d.kmh ?? 0) };
     const got = hillAt(plannedStep, 0, 0, [{ at: 0, kmh: 0, ...want }]);
     change(0, { kind: hill.kind, inc: got.incline - plannedStep.hill.incline, by: got.kmh - plannedStep.hill.kmh });
   };
-  const speedDelta = `${hillSpeedBy > 0 ? "+" : "−"}${showSpeed(Math.abs(hillSpeedBy)).split(" ")[0]}`;
+  const slope = slopeOf(plannedStep);
+  const tilt = tiltAt(changes, elapsedS, slope);
+  const tip = (d: number) => {
+    if (hill) return adjust({ incline: d });
+    const to = Math.min(15, Math.max(0, incline + d));
+    change(offset, { walk: tappedWalk || undefined, run: early || undefined, slope, tilt: tilt + (to - incline) });
+  };
+  const signed = (n: number, text: string) => (n === 0 ? "" : `${n > 0 ? "+" : "−"}${text}`);
+  const speedBy = hill ? hillSpeedBy : offset;
+  const inclineBy = hill ? hillBy : tilt;
+  const speedAt = (st: (typeof steps)[number]) => st.hill?.kmh ?? speedOf(st.label) ?? 0;
   const measured = hasRunSteps || isHill;
   const minutesDone = Math.max(1, Math.round(elapsedS / 60));
   const finishRuns = session.finish?.slice(session.steps.length - 1).map((st) => speedOf(st.label) ?? 0) ?? [];
   const finishLine = finishRuns.length ? `${showSpeed(finishRuns[0]).split(" ")[0]} to ${showSpeed(finishRuns.at(-1)!)}` : "";
   const controls: RunControls = {
-    speed: hill
-      ? {
-          shown: `${slope}%`,
-          unit: "incline",
-          pair: [
-            { shown: showSpeed(hill.kmh).split(" ")[0], unit: `${showSpeed(hill.kmh).split(" ")[1]}${hillSpeedBy === 0 ? "" : `, ${speedDelta}`}`, step: "0.1", names: ["Slower", "Faster"], onDown: () => adjust({ kmh: -stepKmh }), onUp: () => adjust({ kmh: stepKmh }), fresh: justChanged && lastHill?.hill?.kmh !== hill.kmh },
-            { shown: `${slope}%`, unit: hillBy === 0 ? "incline" : `incline, ${hillBy > 0 ? "+" : "−"}${Math.abs(hillBy)}%`, step: `${INCLINE_STEP}%`, names: ["Lower", "Steeper"], onDown: () => adjust({ incline: -INCLINE_STEP }), onUp: () => adjust({ incline: INCLINE_STEP }), fresh: justChanged && inclineOf(lastHill) !== slope },
-          ],
-          next: nextHill?.hill ? `${showSpeed(nextHill.hill.kmh)} at ${inclineOf(nextHill)}%` : null,
-          // one line, two jobs: what to set while it's new, then what it's for
-          cue: justChanged ? `Set ${showSpeed(hill.kmh)} and ${slope}%` : null,
-          note: justChanged ? null : hill.note,
-          stepText: `${INCLINE_STEP}%`,
-          planText: hillBy === 0 ? "" : `${hillBy > 0 ? "+" : "−"}${Math.abs(hillBy)}% from plan`,
-          onSlower: () => adjust({ incline: -INCLINE_STEP }),
-          onFaster: () => adjust({ incline: INCLINE_STEP }),
-          names: ["Lower", "Steeper"],
-        }
-      : hasRunSteps && belt != null
+    dials:
+      hill || (hasRunSteps && belt != null)
         ? {
-            shown: beltNumber,
-            unit: `${beltUnit} at ${slope}%`,
-            cue: slopeCue,
-            note: null,
-            names: ["Slower", "Faster"],
-            stepText: "0.1",
-            planText: early ? "started early" : offset === 0 ? "" : `${showOffset} from plan`,
-            onSlower: () => nudge(-stepKmh),
-            onFaster: () => nudge(stepKmh),
+            speed: {
+              shown: hill ? showSpeed(hill.kmh).split(" ")[0] : beltNumber,
+              unit: hill ? showSpeed(hill.kmh).split(" ")[1] : beltUnit,
+              by: early ? "started early" : walking && !hill ? "walking" : signed(speedBy, showSpeed(Math.abs(speedBy)).split(" ")[0]),
+              fresh: !!hill && inStep < CUE_S && lastStep?.hill?.kmh !== hill.kmh,
+              onDown: hill ? () => adjust({ kmh: -stepKmh }) : () => nudge(-stepKmh),
+              onUp: hill ? () => adjust({ kmh: stepKmh }) : () => nudge(stepKmh),
+            },
+            incline: { value: incline, by: signed(inclineBy, `${Math.abs(inclineBy)}%`), fresh: inclineMoved, onDown: () => tip(-INCLINE_STEP), onUp: () => tip(INCLINE_STEP) },
+            note: hill?.note ?? null,
+            next: nextStep ? `${showSpeed(speedAt(nextStep))} at ${slopeNow(nextStep)}%` : null,
           }
         : null,
     walking: !isHill && walking,
@@ -286,9 +274,9 @@ export function CardioRun({
       />
       <p className="text-[13px] text-(--muted)">
         {hasRunSteps
-          ? "Once it starts, big buttons change the speed or drop you to a walk, and the app saves what you ran. Pause to finish early. Heart rate wins: over the range, slow down."
+          ? "Once it starts, buttons change the speed and incline or drop you to a walk, and the app saves what you ran. Pause to finish early. Heart rate wins: over the range, slow down."
           : isHill
-            ? "Once it starts, big buttons change the speed and incline, and the app saves what you walked. Pause to finish early. Heart rate wins: over the range, ease off."
+            ? "Once it starts, buttons change the speed and incline, and the app saves what you walked. Pause to finish early. Heart rate wins: over the range, ease off."
             : "Go by heart rate and feel. Pause to finish early. It logs itself when the timer ends."}
       </p>
       {others.length > 0 && (

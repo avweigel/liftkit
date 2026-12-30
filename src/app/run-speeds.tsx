@@ -2,18 +2,18 @@
 
 import { useContext } from "react";
 import { MeasurementContext } from "@/lib/display/units";
-import { climbsIn, isHillWalk, runsIn, speedsSchema } from "@/lib/program/belt";
+import { climbsIn, runsIn, speedsSchema } from "@/lib/program/belt";
 
 // a finished run by its speeds: wide is long, tall is fast, then one
 // number per run so two weeks can be compared
-export function RunSpeeds({ speeds, bare = false }: { speeds: unknown; bare?: boolean }) {
+export function RunSpeeds({ speeds, walk = false, bare = false }: { speeds: unknown; walk?: boolean; bare?: boolean }) {
   const metric = useContext(MeasurementContext) !== "imperial";
   const parsed = speedsSchema.safeParse(speeds);
   if (!parsed.success || parsed.data.length === 0) return null;
   const segs = parsed.data;
   const runs = runsIn(segs);
   const show = (kmh: number) => (metric ? kmh : kmh * 0.621371).toFixed(1);
-  if (runs.length === 0 || isHillWalk(segs)) {
+  if (runs.length === 0 || walk) {
     const climbs = climbsIn(segs);
     if (climbs.length === 0) return null;
     const top = Math.max(...climbs.flatMap((c) => [c.from, c.to]));

@@ -564,7 +564,7 @@ export async function Dashboard({ userId }: Props) {
         />
       )}
 
-      {speedLog && <RunSpeeds speeds={speedLog.speeds} />}
+      {speedLog && <RunSpeeds speeds={speedLog.speeds} walk={speedLog.session === "walk"} />}
 
       {activePlan && <WeekCardio days={weekCardio} />}
 

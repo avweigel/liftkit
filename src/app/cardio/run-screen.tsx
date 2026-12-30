@@ -5,9 +5,13 @@ import type { CardioStep } from "../log/[sessionId]/cardio-timer";
 
 // what the page knows about the run: speeds, distance, how to end it
 export type RunControls = {
-  // null when there's nothing to change (bike, rower). pair is the hill walk,
-  // where speed and incline both change and neither can be the small print
-  speed: { pair?: Array<{ shown: string; unit: string; fresh: boolean; step: string; names: [string, string]; onDown: () => void; onUp: () => void }>; next?: string | null; shown: string; unit: string; cue: string | null; note: string | null; names: [string, string]; stepText: string; planText: string; onSlower: () => void; onFaster: () => void } | null;
+  // null when there's nothing to set (bike, rower)
+  dials: {
+    speed: { shown: string; unit: string; by: string; fresh: boolean; onDown: () => void; onUp: () => void };
+    incline: { value: number; by: string; fresh: boolean; onDown: () => void; onUp: () => void };
+    note: string | null;
+    next: string | null;
+  } | null;
   walking: boolean;
   onWalk: (() => void) | null;
   // something to switch on or off mid-run, without pausing
@@ -39,10 +43,8 @@ type Props = RunControls & {
   onNextStep: () => void;
 };
 
-// a switch or an extra line takes a row, so the rest gives up a little height for it.
 // the whole phone while you're running. nothing scrolls, nothing is small,
-// and the two speed buttons fill the lower half so a bouncing thumb can't
-// miss. anything that ends or changes the session sits behind pause.
+// and every button is a square big enough for a bouncing thumb. anything that ends or changes the session sits behind pause.
 export function RunScreen(p: Props) {
   useEffect(() => {
     const before = document.body.style.overflow;
@@ -57,8 +59,6 @@ export function RunScreen(p: Props) {
   }, []);
 
   const step = p.steps[p.stepIndex];
-  const compact = !!p.toggle || !!p.speed?.cue || !!p.speed?.note;
-  const backToFlat = !!p.speed && /%/.test(step?.label ?? "") && !/%/.test(p.steps[p.stepIndex + 1]?.label ?? "%");
   const shell = "run-screen fixed inset-0 z-50 flex touch-manipulation select-none flex-col gap-3 px-4";
   const pad = { paddingTop: "max(env(safe-area-inset-top), 1rem)", paddingBottom: "max(env(safe-area-inset-bottom), 1rem)" };
 
@@ -97,57 +97,49 @@ export function RunScreen(p: Props) {
       className={`${shell} transition-colors duration-200 ${p.flashing ? "bg-(--accent) text-(--accent-contrast)" : "bg-(--background)"}`}
       style={pad}
     >
-      <RunMap steps={p.steps} stepIndex={p.stepIndex} stepFraction={p.stepFraction} inverted={p.flashing} low={compact} />
+      <RunMap steps={p.steps} stepIndex={p.stepIndex} stepFraction={p.stepFraction} inverted={p.flashing} low={!!p.dials} />
       <div className="flex items-baseline justify-between text-[17px] font-semibold">
         <span>{p.totalLeft} left</span>
         {p.distance && <span>{p.distance}</span>}
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center text-center">
-        {p.speed?.pair ? (
-          <div className="grid w-full grid-cols-2 gap-2">
-            {p.speed.pair.map((n) => (
-              <div key={n.names[0]} className={n.fresh && !p.flashing ? "text-(--accent)" : ""}>
-                <div className="num text-[min(21vw,13vh)] leading-[0.9]">{n.shown}</div>
-                <div className="text-[19px] font-semibold">{n.unit}</div>
+      {p.dials ? (
+        <>
+          <div className="flex min-h-0 flex-1 flex-col justify-center gap-3">
+            <DialRow names={["Slower", "Faster"]} amount="0.1" onDown={p.dials.speed.onDown} onUp={p.dials.speed.onUp} fixed={p.walking}>
+              <div className={`num text-[min(23vw,14vh)] leading-[0.85] ${p.dials.speed.fresh && !p.flashing ? "text-(--accent)" : ""}`}>{p.dials.speed.shown}</div>
+              <div className="mt-1 text-[16px] font-semibold">{[p.dials.speed.unit, p.dials.speed.by].filter(Boolean).join(", ")}</div>
+            </DialRow>
+            <DialRow names={["Lower the incline", "Raise the incline"]} amount="0.5%" onDown={p.dials.incline.onDown} onUp={p.dials.incline.onUp} lit={p.dials.incline.fresh && !p.flashing}>
+              <div className="flex items-end justify-center gap-2">
+                <Wedge incline={p.dials.incline.value} />
+                <span className="num text-[min(13vw,8vh)] leading-[0.85]">{p.dials.incline.value}%</span>
               </div>
-            ))}
-          </div>
-        ) : (
-        <div className={`num leading-[0.9] ${compact ? "text-[min(32vw,13vh)]" : "text-[min(32vw,17vh)]"}`}>{p.speed ? p.speed.shown : step?.label}</div>
-        )}
-        {p.speed && !p.speed.pair && <div className="text-[19px] font-semibold">{p.speed.unit}{p.walking ? ", walking" : p.speed.planText ? `, ${p.speed.planText}` : ""}</div>}
-        {p.speed?.cue && <div className={`mt-1 text-[22px] font-semibold ${p.flashing ? "" : "text-(--accent)"}`}>{p.speed.cue}</div>}
-        {p.speed?.note && <div className="mt-1 max-w-[20rem] text-[16px] leading-snug">{p.speed.note}</div>}
-        {!p.speed && step?.sub && <div className="mt-2 text-[19px] font-semibold leading-snug">{step.sub}</div>}
-        <div className={`num leading-none ${compact ? "mt-2 text-[min(18vw,8vh)]" : "mt-3 text-[min(18vw,10vh)]"}`}>{p.stepLeft}</div>
-        {p.nextLabel && <div className="mt-1 text-[19px] font-semibold">then {p.speed?.next ?? p.nextLabel}{backToFlat ? ", 0%" : ""}</div>}
-      </div>
-
-      {p.toggle && <LiveToggle {...p.toggle} />}
-
-      {p.speed?.pair && (
-        <div className="grid h-[20vh] shrink-0 grid-cols-2 gap-5">
-          {p.speed.pair.map((n) => (
-            <div key={n.names[0]} className="grid grid-cols-2 gap-2">
-              <SpeedButton label={n.names[0]} sign="−" amount={n.step} onTap={n.onDown} narrow />
-              <SpeedButton label={n.names[1]} sign="+" amount={n.step} onTap={n.onUp} narrow />
+              <div className="mt-1.5 text-[16px] font-semibold">{p.dials.incline.fresh ? "Set incline now" : ["incline", p.dials.incline.by].filter(Boolean).join(", ")}</div>
+            </DialRow>
+            <div className="text-center">
+              <div className="num text-[min(15vw,8vh)] leading-none">{p.stepLeft}</div>
+              {p.dials.next && <div className="mt-1 text-[18px] font-semibold">then {p.dials.next}</div>}
+              {p.dials.note && <div className="mt-0.5 text-[15px] leading-snug">{p.dials.note}</div>}
             </div>
-          ))}
+          </div>
+          {p.toggle && <LiveToggle {...p.toggle} />}
+        </>
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center text-center">
+          <div className="num text-[min(32vw,17vh)] leading-[0.9]">{step?.label}</div>
+          {step?.sub && <div className="mt-2 text-[19px] font-semibold leading-snug">{step.sub}</div>}
+          <div className="num mt-3 text-[min(18vw,10vh)] leading-none">{p.stepLeft}</div>
+          {p.nextLabel && <div className="mt-1 text-[19px] font-semibold">then {p.nextLabel}</div>}
         </div>
       )}
-      {p.speed && !p.speed.pair && !p.walking && (
-        <div className={`grid shrink-0 grid-cols-2 gap-3 ${compact ? "h-[20vh]" : "h-[25vh]"}`}>
-          <SpeedButton label={p.speed.names[0]} sign="−" amount={p.speed.stepText} onTap={p.speed.onSlower} />
-          <SpeedButton label={p.speed.names[1]} sign="+" amount={p.speed.stepText} onTap={p.speed.onFaster} />
-        </div>
-      )}
-      <div className={`grid shrink-0 gap-3 ${p.onWalk ? (p.walking ? "h-[25vh] grid-cols-[2fr_1fr]" : "h-20 grid-cols-2") : p.speed ? "h-20 grid-cols-1" : "h-20 grid-cols-2"}`}>
+
+      <div className={`grid h-20 shrink-0 gap-3 ${p.onWalk && p.walking ? "grid-cols-[2fr_1fr]" : p.dials && !p.onWalk ? "grid-cols-1" : "grid-cols-2"}`}>
         {p.onWalk ? (
           <button type="button" onClick={p.onWalk} className={`btn h-full text-[22px] ${p.walking ? "btn-primary" : "btn-secondary"}`} style={{ borderRadius: 24 }}>
             {p.walking ? "Run" : "Walk"}
           </button>
-        ) : p.speed ? null : (
+        ) : p.dials ? null : (
           <button type="button" onClick={p.onNextStep} className="btn btn-secondary h-full text-[22px]" style={{ borderRadius: 24 }}>
             Next step
           </button>
@@ -157,6 +149,30 @@ export function RunScreen(p: Props) {
         </button>
       </div>
     </div>
+  );
+}
+
+// one thing the treadmill can do: its number in the middle, a square button
+// on each side. fixed leaves the number and takes the buttons away
+function DialRow({ names, amount, onDown, onUp, fixed = false, lit = false, children }: { names: [string, string]; amount: string; onDown: () => void; onUp: () => void; fixed?: boolean; lit?: boolean; children: ReactNode }) {
+  const size = "h-[min(24vw,14vh)] w-[min(24vw,14vh)] shrink-0";
+  return (
+    <div className={`flex items-center justify-between gap-2 rounded-[28px] ${lit ? "bg-(--accent) text-(--accent-contrast)" : ""}`}>
+      <div className={size}>{!fixed && <SpeedButton label={names[0]} sign="−" amount={amount} onTap={onDown} />}</div>
+      <div className="min-w-0 flex-1 text-center">{children}</div>
+      <div className={size}>{!fixed && <SpeedButton label={names[1]} sign="+" amount={amount} onTap={onUp} />}</div>
+    </div>
+  );
+}
+
+// the hill itself, steeper as the number goes up. flat is a flat line
+function Wedge({ incline }: { incline: number }) {
+  const rise = Math.min(40, incline * 2.9);
+  return (
+    <svg viewBox="0 0 60 44" className="h-[min(11vw,7vh)] w-auto" aria-hidden>
+      <path d={`M2 42 L58 42 L58 ${42 - rise} Z`} fill="currentColor" opacity="0.35" />
+      <path d={`M2 42 L58 ${42 - rise}`} stroke="currentColor" strokeWidth="4" strokeLinecap="round" />
+    </svg>
   );
 }
 
@@ -208,7 +224,7 @@ function LiveToggle({ label, on, onChange }: { label: string; on: boolean; onCha
 }
 
 // a tap is 0.1, like the treadmill. holding it down keeps going.
-function SpeedButton({ label, sign, amount, onTap, narrow = false }: { label: string; sign: string; amount: string; onTap: () => void; narrow?: boolean }) {
+function SpeedButton({ label, sign, amount, onTap }: { label: string; sign: string; amount: string; onTap: () => void }) {
   const latest = useRef(onTap);
   useEffect(() => {
     latest.current = onTap;
@@ -245,12 +261,12 @@ function SpeedButton({ label, sign, amount, onTap, narrow = false }: { label: st
         if (!held.current) latest.current();
         held.current = false;
       }}
-      className={`btn btn-secondary flex h-full flex-col items-center justify-center gap-0 [-webkit-touch-callout:none] ${narrow ? "px-0" : ""}`}
+      className="btn btn-secondary flex h-full w-full flex-col items-center justify-center gap-0 px-0 [-webkit-touch-callout:none]"
       style={{ borderRadius: 28 }}
       aria-label={`${label} by ${amount}`}
     >
-      <span className={`font-semibold leading-[0.8] ${narrow ? "text-[56px]" : "text-[72px]"}`}>{sign}</span>
-      <span className="mt-3 text-[19px] font-semibold">{amount}</span>
+      <span className="text-[52px] font-semibold leading-[0.7]">{sign}</span>
+      <span className="mt-2.5 text-[15px] font-semibold">{amount}</span>
     </button>
   );
 }

@@ -178,7 +178,7 @@ export default async function DayPage({ params }: Params) {
 
         {ran?.speeds != null && (
           <div className="border-t border-(--border) p-5">
-            <RunSpeeds speeds={ran.speeds} bare />
+            <RunSpeeds speeds={ran.speeds} walk={ran.session === "walk"} bare />
           </div>
         )}
 
