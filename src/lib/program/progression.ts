@@ -55,45 +55,84 @@ function workingWeight(last: Array<{ weight: number | null }>): number {
   return sorted[Math.floor((sorted.length - 1) / 2)] ?? 0;
 }
 
-export type Verdict =
-  | { kind: "back"; weight: number; weeks: number; aim: number }
-  | { kind: "up"; weight: number | null; how: string; aim: number }
-  | { kind: "stay"; aim: number; short: number; weight: number }
-  | { kind: "fill"; aim: number };
+// how the reps climb at one weight: every set at the bottom of the range,
+// then the first set at the top, then every set at the top, then the weight
+// goes up and it starts over. one small change a week, so it's never a leap.
+const MAX_JUMP = 3;
+export function nextReps(last: number[], range: { lo: number; hi: number }, sets: number): number[] {
+  const at = (i: number) => last[i] ?? 0;
+  const goals = Array.from({ length: sets }, (_, i) => {
+    const floor = Math.max(range.lo, Math.min(range.hi, at(i)));
+    const allIn = last.length >= sets && last.slice(0, sets).every((r) => r >= range.lo);
+    if (!allIn) return floor;
+    const topped = last.slice(0, sets).filter((r) => r >= range.hi).length;
+    const goal = topped > 0 || i === 0 ? range.hi : floor;
+    // a wide range (10 to 15) would ask for five more reps at once
+    return Math.min(goal, Math.max(range.lo, at(i) + MAX_JUMP));
+  });
+  return goals;
+}
 
-// what this session should do, from the last one's working sets. weights
-// in kg: the caller converts, because sets are stored in the base unit
-export function verdict(
+// today's sets, decided from the last session. weights in kg.
+// up: heavier, reps back at the bottom. pin: heavier too, but only the
+// machine knows its next pin, so the weight is left open.
+// reps: same weight, more reps. again: same as last time. back: lighter
+// after weeks away.
+export type SetPlan = {
+  kind: "up" | "pin" | "reps" | "again" | "back";
+  weight: number | null;
+  from: number;
+  goals: number[];
+  weeks: number;
+};
+
+export function planSets(
   name: string,
   equipment: string | null | undefined,
   range: RepRange,
-  prescribedSets: number,
+  sets: number,
   last: Array<{ weight: number | null; reps: number; side?: string | null }>,
   context = "",
   daysSince = 0,
-): Verdict | null {
+): SetPlan | null {
   if (last.length === 0) return null;
-  const usual = workingWeight(last);
-  if (daysSince > BREAK_DAYS && usual > 0)
-    return { kind: "back", weight: snapWeight(weightKind(name, equipment, context), usual * COMEBACK, "kg"), weeks: Math.round(daysSince / 7), aim: range.lo };
-  // sided rows log twice per set; judge by the weaker side
-  const sides = range.perSide || last.some((s) => s.side);
-  const need = sides ? prescribedSets * 2 : prescribedSets;
-  if (last.length < need) return { kind: "fill", aim: range.hi };
-  const weights = last.map((s) => s.weight ?? 0);
-  const w = Math.max(...weights);
-  const top = last.every((s) => s.reps >= range.hi);
-  if (top) {
-    const step = nextLoad(name, equipment, w, context);
-    return { kind: "up", weight: step.next, how: step.how, aim: range.lo };
+  // sided rows log twice per set: the weaker side speaks for the round
+  const left = last.filter((s) => s.side === "L");
+  const right = last.filter((s) => s.side === "R");
+  let rounds =
+    left.length > 0 && right.length > 0
+      ? Array.from({ length: Math.min(left.length, right.length) }, (_, i) => ({
+          weight: Math.min(left[i].weight ?? 0, right[i].weight ?? 0),
+          reps: Math.min(left[i].reps, right[i].reps),
+        }))
+      : last.map((s) => ({ weight: s.weight ?? 0, reps: s.reps }));
+  const usual = workingWeight(rounds);
+  if (usual <= 0) return null;
+  const bottom = Array.from({ length: sets }, () => range.lo);
+  if (daysSince > BREAK_DAYS)
+    return { kind: "back", weight: snapWeight(weightKind(name, equipment, context), usual * COMEBACK, "kg"), from: usual, goals: bottom, weeks: Math.round(daysSince / 7) };
+
+  // a lighter first set was a ramp, not a miss, so it's left out of the
+  // verdict. a heavier set done inside the range counts as topped out here
+  const enough = rounds.length >= sets;
+  while (rounds.length > 1 && rounds[0].weight < usual - 0.1) rounds = rounds.slice(1);
+  const reps = rounds.map((r) => (r.weight > usual + 0.1 && r.reps >= range.lo ? Math.max(r.reps, range.hi) : r.weight < usual - 0.1 ? Math.min(r.reps, range.lo) : r.reps));
+  if (enough && reps.slice(0, sets).every((r) => r >= range.hi)) {
+    if (equipment === "machine" && weightKind(name, equipment, context) !== "leg-press") return { kind: "pin", weight: null, from: usual, goals: bottom, weeks: 0 };
+    const { next } = nextLoad(name, equipment, usual, context);
+    if (next != null) return { kind: "up", weight: next, from: usual, goals: bottom, weeks: 0 };
+    return { kind: "again", weight: usual, from: usual, goals: reps.slice(0, sets), weeks: 0 };
   }
-  const short = last.filter((s) => s.reps < range.hi).length;
-  return { kind: "stay", aim: range.hi, short, weight: usual };
+  while (enough && reps.length < sets) reps.unshift(Math.min(range.hi, reps[0]));
+  const goals = nextReps(reps, range, sets);
+  return { kind: goals.some((g, i) => g > (reps[i] ?? 0)) ? "reps" : "again", weight: usual, from: usual, goals, weeks: 0 };
 }
 
 export type HeavyPlan = {
   top: { weight: number; why: "start" | "up" | "stay" | "back" };
   back: { weight: number; why: "start" | "up" | "stay" | "back" };
+  // reps for each lighter set today
+  goals: number[];
   buildUp: Array<{ weight: number; reps: number }>;
 };
 
@@ -110,7 +149,8 @@ export function heavyPlan(
   context = "",
 ): HeavyPlan | null {
   const kind = weightKind(name, equipment, context);
-  const hi = parseRange(shape.back)?.hi ?? 0;
+  const range = parseRange(shape.back) ?? { lo: 0, hi: 0 };
+  const hi = range.hi;
   const [first, ...rest] = last;
   const heaviestBack = Math.max(0, ...rest.map((s) => s.weight ?? 0));
   // a session from before this scheme has no heavier first set, and its
@@ -143,5 +183,6 @@ export function heavyPlan(
     const w = Math.max(BAR, snapWeight(kind, top.weight * share, "kg"));
     if (w < top.weight && w > (buildUp.at(-1)?.weight ?? 0)) buildUp.push({ weight: w, reps });
   }
-  return { top, back, buildUp };
+  const goals = back.why === "stay" ? nextReps(rest.map((s) => s.reps), range, shape.backSets) : Array.from({ length: shape.backSets }, () => range.lo);
+  return { top, back, goals, buildUp };
 }

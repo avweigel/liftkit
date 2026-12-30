@@ -4,7 +4,7 @@ A 5 am training journal for a phone. Read this before touching UI.
 
 ## Feel
 
-Calm, premium, quick to read from a bench. Pre-dawn ink blue in dark mode, cool fog in light mode. One accent colour (fjord, a cold sea teal, by default), used sparingly: for the next thing to tap and for progress. Green (`--ok`) only ever means done. The evening (`--evening`, lilac) is the one other hue, and only for what happens at home after dark.
+Calm, premium, quick to read from a bench. Pre-dawn ink blue in dark mode, cool fog in light mode. One accent colour (fjord, a cold sea teal, by default), used sparingly: for the next thing to tap and for progress. Green (`--ok`) means done, and on a set you haven't done yet, what goes up from last time. Nothing else. The evening (`--evening`, lilac) is the one other hue, and only for what happens at home after dark.
 
 The signature is the horizon: a hairline under every page title with the sun on it, placed by the time of day (`Horizon` in src/components). The Today card's ribbon is the same idea for the morning: each piece as wide as its minutes, the sun over what's happening now. Nothing else is ornament.
 

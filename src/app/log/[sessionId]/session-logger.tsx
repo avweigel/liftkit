@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useContext, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import {
   deleteSessionSet,
   finishSession,
@@ -60,7 +60,7 @@ const SwapContext = createContext<{
 const SessionIdContext = createContext<string>("");
 import { howTo } from "@/lib/program/how-to";
 import { clusterProgress, describeTargets, isCluster, nextClusterTargets, STEP_KG, targetsOf, TOP_REPS } from "@/lib/program/clusters";
-import { heavyPlan, parseRange, type HeavyPlan, verdict as rangeVerdict } from "@/lib/program/progression";
+import { heavyPlan, parseRange, planSets, type HeavyPlan, type SetPlan } from "@/lib/program/progression";
 import { isOptionalRow } from "@/lib/set-code";
 import { saveSetup } from "@/lib/actions/setups";
 
@@ -1192,6 +1192,9 @@ function ExerciseHeader({
   const [unit] = useEntryUnit(exercise.exercise_id);
   const show = (w: number) => formatWeight(convert(w, base, unit));
   const showWithUnit = (w: number) => `${show(w)} ${unit}`;
+  const [openedAt] = useState(nowMs);
+  // the plan card carries last time itself, right above today
+  const showsPlan = !!setPlanFor(exercise, base, openedAt) || !!heavyFor(exercise, base, openedAt);
   const swap = useContext(SwapContext);
   const [undoing, setUndoing] = useState(false);
   return (
@@ -1305,9 +1308,8 @@ function ExerciseHeader({
       </div>
       {/palm rule/i.test(cleanNotes) && <PainScore context="handstand" label="Handstand pain this morning" />}
       {isCluster(exercise.notes) && <ClusterLine exercise={exercise} sets={sets} />}
-      {!isCluster(exercise.notes) && <RangeLine exercise={exercise} showWithUnit={showWithUnit} />}
-      <HeavyLine exercise={exercise} showWithUnit={showWithUnit} />
-      {exercise.last_session && (
+      <TodayPlan exercise={exercise} showWithUnit={showWithUnit} />
+      {exercise.last_session && !showsPlan && (
         <p className="text-[13px] text-(--muted)">
           {exercise.last_swap ? `Last time you did ${exercise.name}` : "Last time"}, {relativeDays(exercise.last_session.logged_at)}:{" "}
           {lastTimeParts(exercise.last_session.sets, showWithUnit, isBodyweight(exercise.name, exercise.equipment)).map((part, i) => (
@@ -1397,6 +1399,8 @@ function SetList({
     return exercise.last_session?.sets.find((s) => s.set_number === want) ?? null;
   };
 
+  const plan = useMemo(() => setPlanFor(exercise, base, openedAt), [exercise, base, openedAt]);
+  const lastInOrder = useMemo(() => [...(exercise.last_session?.sets ?? [])].sort((a, b) => a.set_number - b.set_number), [exercise.last_session]);
   const shape = heavyShape(exercise.prescribed_reps);
   // warm-ups take set numbers, and the heavy set is the first working one,
   // not whatever is numbered 1
@@ -1404,6 +1408,26 @@ function SetList({
     lead ? n - lead.count - sets.filter((s) => s.is_warmup && s.set_number > lead.count && s.set_number < n).length : n;
   const targetFor = (n: number) => repTargetForSet(exercise.prescribed_reps, lead ? Math.max(1, workingNumber(n)) : roundFor(n));
   const rowLabel = (n: number, warm: boolean) => (lead ? (warm ? "W" : String(workingNumber(n))) : slotLabel(n, sided));
+
+  // what this set was last time, and how today's differs from it. it sits on
+  // the row itself because that's where you look when you're half asleep
+  const compareTo = (n: number, weight: number | null, reps: number | null): { was: string; change: string | null; moved: "weight" | "reps" | null } | null => {
+    if (!plan && !heavy) return null;
+    const side = sideFor(n);
+    const pool = side && lastBySide ? lastInOrder.filter((s) => s.side === side) : lastInOrder;
+    const was = pool[(lead ? workingNumber(n) : roundFor(n)) - 1];
+    if (!was) return null;
+    const w = was.weight == null ? null : toShown(was.weight);
+    const text = `Last ${w == null ? "" : `${formatWeight(w)}${unitLabel ? ` ${unitLabel}` : ""} × `}${was.reps}`;
+    const scheme = heavy ? (workingNumber(n) === 1 ? heavy.top.why : heavy.back.why) : plan!.kind;
+    if (scheme === "start" || scheme === "back" || scheme === "again") return { was: text, change: null, moved: null };
+    if (plan?.kind === "pin" && weight == null) return { was: text, change: "Pin up", moved: "weight" };
+    if (weight == null || was.weight == null) return { was: text, change: null, moved: null };
+    const now = toShown(weight)!;
+    if (now > w! + 0.05) return { was: text, change: `+${formatWeight(now - w!)}${unitLabel ? ` ${unitLabel}` : ""}`, moved: "weight" };
+    if (Math.abs(now - w!) <= 0.05 && reps != null && reps > was.reps) return { was: text, change: `+${reps - was.reps} ${reps - was.reps === 1 ? "rep" : "reps"}`, moved: "reps" };
+    return { was: text, change: null, moved: null };
+  };
 
   const suggestedForSet = (
     n: number,
@@ -1416,10 +1440,13 @@ function SetList({
       if (target.text === String(shape.top)) {
         return { weight: convert(heavy.top.weight, "kg", base), reps: shape.top, weightKnown: true };
       }
-      // today's own back-off sets lead once there is one
+      const goal = heavy.goals[workingNumber(n) - 2] ?? target.value;
+      // today's own lighter sets lead once there is one: a weight you
+      // changed stays changed, with the reps back at the bottom if it's more
       const prev = working.slice(1).at(-1);
-      if (prev?.weight != null) return { weight: prev.weight, reps: prev.reps, weightKnown: true };
-      return { weight: convert(heavy.back.weight, "kg", base), reps: target.value, weightKnown: true };
+      const planned = convert(heavy.back.weight, "kg", base);
+      if (prev?.weight != null) return { weight: prev.weight, reps: prev.weight > planned + 0.5 ? target.value : goal, weightKnown: true };
+      return { weight: planned, reps: goal, weightKnown: true };
     }
     // your right side starts from what your left side just did
     const leftSide =
@@ -1437,6 +1464,16 @@ function SetList({
     const carried =
       carrySets?.find((s) => s.set_number === n && !s.is_warmup)?.weight ??
       null;
+
+    const goal = plan?.goals[roundFor(n) - 1];
+    if (plan && goal != null && !leftSide) {
+      const planned = plan.weight == null ? null : convert(plan.weight, "kg", base);
+      const now = carried ?? prevInSession?.weight ?? planned;
+      const heavier = planned != null && now != null && now > planned + 0.5;
+      // a pin you have to find on the machine: better to ask than to fill in
+      // last week's number and have it logged on autopilot
+      return { weight: now, reps: heavier ? target.value : goal, weightKnown: now != null };
+    }
 
     // the plan's reps win over history: last time may have been a 20/15/10
     // pyramid, today says 3 x 12. history still sets the load, scaled to the
@@ -1724,6 +1761,7 @@ function SetList({
         const target = targetFor(r.n);
         const warm = buildUpFor(r.n);
         const heavySet = !!lead && !warm && workingNumber(r.n) === 1;
+        const compare = warm ? null : compareTo(r.n, suggest.weight, suggest.reps);
         return (
           <li key={r.n} id={`set-${exercise.exercise_id}-${r.n}`} className={`scroll-mt-32 ${gap}`}>
             <QuickLogRow
@@ -1738,7 +1776,8 @@ function SetList({
               weightKnown={suggest.weightKnown}
               reps={suggest.reps}
               targetText={target.text}
-              showTarget={target.perSet && !warm && !heavySet}
+              showTarget={target.perSet && !warm && !heavySet && !compare}
+              compare={compare}
               current={currentSet === `${exercise.exercise_id}-${r.n}`}
               onExpand={() => setExpandedSetNumber(r.n)}
               onQuickLog={async () => {
@@ -1983,6 +2022,7 @@ function QuickLogRow({
   reps,
   targetText,
   showTarget,
+  compare,
   current,
   onExpand,
   onQuickLog,
@@ -1999,6 +2039,7 @@ function QuickLogRow({
   reps: number | null;
   targetText: string;
   showTarget: boolean;
+  compare: { was: string; change: string | null; moved: "weight" | "reps" | null } | null;
   current: boolean;
   onExpand: () => void;
   onQuickLog: () => Promise<void>;
@@ -2042,7 +2083,7 @@ function QuickLogRow({
           <span className="text-[15px] font-semibold text-(--muted)">Tap to enter</span>
         ) : !weightKnown ? (
           <span className="flex items-baseline gap-1.5">
-            <span className="text-[15px] font-semibold text-(--accent)">Set weight</span>
+            <span className="whitespace-nowrap text-[15px] font-semibold text-(--accent)">Set weight</span>
             <span className="text-[14px] text-(--muted)">×</span>
             <span className={`num text-[24px] leading-none ${current ? "" : "text-(--muted)"}`}>{reps}</span>
           </span>
@@ -2053,22 +2094,25 @@ function QuickLogRow({
           </span>
         ) : (
           <span className={`flex items-baseline gap-1 ${current ? "" : "text-(--muted)"}`}>
-            <span className="num text-[24px] leading-none">{bw ? "BW" : formatWeight(weight!)}</span>
+            <span className={`num text-[24px] leading-none ${compare?.moved === "weight" ? "text-(--ok)" : ""}`}>{bw ? "BW" : formatWeight(weight!)}</span>
             {unitLabel && !bw && <span className="text-[13px] text-(--muted)">{unitLabel}</span>}
             <span className="text-[14px] text-(--muted)">×</span>
-            <span className="num text-[24px] leading-none">{reps}</span>
+            <span className={`num text-[24px] leading-none ${compare?.moved === "reps" ? "text-(--ok)" : ""}`}>{reps}</span>
           </span>
         )}
         {failed ? (
           <span className="block text-[12px] font-semibold text-(--danger)">
             Didn&rsquo;t save. Check your connection and tap again.
           </span>
-        ) : sideName || (showTarget && targetText) ? (
+        ) : sideName || compare || (showTarget && targetText) ? (
           <span className="block text-[12px] text-(--muted)">
-            {[sideName, showTarget && targetText ? `Target ${targetText}` : null].filter(Boolean).join(" · ")}
+            {[sideName, compare?.was, showTarget && targetText ? `Target ${targetText}` : null].filter(Boolean).join(". ")}
           </span>
         ) : null}
       </button>
+      {compare?.change && (
+        <span className="shrink-0 rounded-full bg-(--ok-soft) px-2.5 py-1 text-[14px] font-semibold text-(--ok)">{compare.change}</span>
+      )}
       <button
         type="button"
         onClick={handleQuick}
@@ -2963,33 +3007,102 @@ function ClusterLine({ exercise, sets }: { exercise: Exercise; sets: SessionSet[
   );
 }
 
-// double progression, said plainly: the range, and what last time earned.
-// all sets at the top: go up one real step and aim for the bottom. any
-// set short: same weight, chase the top. no last time: find the weight
-// that lands you at the bottom of the range.
-function RangeLine({ exercise, showWithUnit }: { exercise: Exercise; showWithUnit: (w: number) => string }) {
+function setPlanFor(exercise: Exercise, base: Unit, now: number): SetPlan | null {
+  const range = parseRange(exercise.prescribed_reps);
+  const last = exercise.last_session;
+  if (!range || !last || isCluster(exercise.notes)) return null;
+  return planSets(
+    exercise.name,
+    exercise.equipment,
+    range,
+    exercise.prescribed_sets,
+    [...last.sets]
+      .sort((a, b) => a.set_number - b.set_number)
+      .map((s) => ({ ...s, weight: s.weight == null ? null : convert(s.weight, base, "kg") })),
+    planContext(exercise),
+    (now - Date.parse(last.logged_at)) / 86_400_000,
+  );
+}
+
+// last time on top, today under it in big type. green is what's different,
+// so a glance says whether it's weight or reps that moves
+function TodayPlan({ exercise, showWithUnit }: { exercise: Exercise; showWithUnit: (w: number) => string }) {
   const base = useContext(BaseUnitContext);
   const [openedAt] = useState(nowMs);
   const range = parseRange(exercise.prescribed_reps);
-  if (!range || isBodyweight(exercise.name, exercise.equipment)) return null;
-  const last = exercise.last_session?.sets ?? [];
-  const v = rangeVerdict(exercise.name, exercise.equipment, range, exercise.prescribed_sets,
-    last.map((s) => ({ ...s, weight: s.weight == null ? null : convert(s.weight, base, "kg") })),
-    planContext(exercise),
-    exercise.last_session ? (openedAt - Date.parse(exercise.last_session.logged_at)) / 86_400_000 : 0,
+  const plan = setPlanFor(exercise, base, openedAt);
+  const heavy = heavyFor(exercise, base, openedAt);
+  const kg = (w: number) => showWithUnit(convert(w, "kg", base));
+  if (heavy) return <HeavyPlanCard exercise={exercise} plan={heavy} showWithUnit={showWithUnit} />;
+  if (!range || (!plan && isBodyweight(exercise.name, exercise.equipment))) return null;
+  if (!plan) {
+    if (exercise.last_session) return null;
+    return (
+      <p className="rounded-xl bg-(--surface-2) px-3 py-2.5 text-[15px] font-semibold">
+        First time. Find a weight you can do {range.lo} clean reps with.
+      </p>
+    );
+  }
+  const last = exercise.last_session!;
+  const topped = plan.goals.every((g) => g >= range.hi);
+  const up = plan.kind === "up" || plan.kind === "pin";
+  const why = {
+    up: "Weight goes up. Reps start low again.",
+    pin: "One pin heavier. Reps start low again.",
+    reps: topped ? `Same weight, every set at ${range.hi}. Then the weight goes up.` : "Same weight, more reps.",
+    again: "Same as last time.",
+    back: `${plan.weeks} weeks off, so start lighter.`,
+  }[plan.kind];
+  return (
+    <PlanCard
+      last={lastTimeParts(last.sets, showWithUnit, false).join(", ")}
+      when={relativeDays(last.logged_at)}
+      why={why}
+      good={up || plan.kind === "reps"}
+    >
+      <span className={up ? "text-(--ok)" : ""}>{plan.weight == null ? `Over ${kg(plan.from)}` : kg(plan.weight)}</span>
+      <span className="text-(--muted)"> × </span>
+      <Reps goals={plan.goals} moved={plan.kind === "reps"} last={lastRounds(last.sets)} />
+    </PlanCard>
   );
-  let text: string;
-  let tone = "text-(--muted)";
-  if (!v) text = `Find the weight that gives you ${range.lo} clean. When every set reaches ${range.hi}, the weight goes up.`;
-  else if (v.kind === "back") {
-    text = `${v.weeks} weeks since the last one. Start around ${showWithUnit(convert(v.weight, "kg", base))} and leave a couple of reps in the tank. It comes back fast.`;
-    tone = "text-(--accent)";
-  } else if (v.kind === "up") {
-    text = `Every set hit ${range.hi} last time. Go up: ${v.weight != null ? showWithUnit(convert(v.weight, "kg", base)) : v.how}${v.weight != null ? ` (${v.how})` : ""}, aim for ${v.aim}.`;
-    tone = "text-(--ok)";
-  } else if (v.kind === "stay") text = `Stay at ${v.weight > 0 ? showWithUnit(convert(v.weight, "kg", base)) : "the same weight"}. ${v.short === 1 ? "One set" : `${v.short} sets`} short of ${range.hi} last time.`;
-  else text = `Same weight, all ${exercise.prescribed_sets} sets this time. Every set at ${range.hi} earns the step up.`;
-  return <p className={`text-[13px] font-semibold ${tone}`}>{text}</p>;
+}
+
+// reps per round last time, the weaker side when there are two
+function lastRounds(sets: LastSessionSet[]): number[] {
+  const inOrder = [...sets].sort((a, b) => a.set_number - b.set_number);
+  const left = inOrder.filter((s) => s.side === "L");
+  const right = inOrder.filter((s) => s.side === "R");
+  if (left.length === 0 || right.length === 0) return inOrder.map((s) => s.reps);
+  return left.slice(0, right.length).map((s, i) => Math.min(s.reps, right[i].reps));
+}
+
+function Reps({ goals, moved, last }: { goals: number[]; moved: boolean; last: number[] }) {
+  return (
+    <>
+      {goals.map((g, i) => (
+        <span key={i}>
+          {i > 0 && ", "}
+          <span className={moved && g > (last[i] ?? 0) ? "text-(--ok)" : ""}>{g}</span>
+        </span>
+      ))}
+    </>
+  );
+}
+
+function PlanCard({ last, when, why, good, children }: { last: string; when: string; why: string; good: boolean; children: ReactNode }) {
+  return (
+    <div className={`space-y-1 rounded-xl px-3 py-2.5 ${good ? "bg-(--ok-soft)" : "bg-(--surface-2)"}`}>
+      <div className="grid grid-cols-[52px_1fr] items-baseline gap-x-2">
+        <span className="text-[13px] text-(--muted)">Last</span>
+        <span className="text-[13px] text-(--muted)">
+          <span className="num text-[16px]">{last}</span>, {when}
+        </span>
+        <span className="text-[15px] font-semibold">Today</span>
+        <span className="num text-[26px] font-semibold leading-tight">{children}</span>
+      </div>
+      <p className={`text-[14px] font-semibold ${good ? "text-(--ok)" : "text-(--muted)"}`}>{why}</p>
+    </div>
+  );
 }
 
 // how many set numbers sit in front of the heavy set. before it's logged
@@ -3021,38 +3134,38 @@ function heavyFor(exercise: Exercise, base: Unit, now: number): HeavyPlan | null
   );
 }
 
-// the heavy set and the back-off sets are two jobs, so each says its own
-// weight and what last time earned
-function HeavyLine({ exercise, showWithUnit }: { exercise: Exercise; showWithUnit: (w: number) => string }) {
+// the heavy set and the lighter ones are two jobs, so each gets its line
+function HeavyPlanCard({ exercise, plan, showWithUnit }: { exercise: Exercise; plan: HeavyPlan; showWithUnit: (w: number) => string }) {
   const base = useContext(BaseUnitContext);
-  const [openedAt] = useState(nowMs);
-  const shape = heavyShape(exercise.prescribed_reps);
-  const plan = heavyFor(exercise, base, openedAt);
-  if (!shape || !plan) return null;
+  const shape = heavyShape(exercise.prescribed_reps)!;
   const kg = (w: number) => showWithUnit(convert(w, "kg", base));
-  const why = { start: "Starting weight", up: "Up from last time", stay: "Same as last time", back: "Lighter after the break" };
-  const hi = shape.back.split("-")[1];
-  const rows = [
-    { label: "Heavy", main: `${kg(plan.top.weight)} × ${shape.top}`, sub: why[plan.top.why], up: plan.top.why === "up" },
-    { label: "Then", main: `${kg(plan.back.weight)}, ${shape.backSets} × ${shape.back}`, sub: why[plan.back.why], up: plan.back.why === "up" },
-  ];
+  const last = exercise.last_session;
+  const backLast = last ? lastRounds(last.sets).slice(1) : [];
+  const moreReps = plan.back.why === "stay" && plan.goals.some((g, i) => g > (backLast[i] ?? 0));
+  const topUp = plan.top.why === "up";
+  const backUp = plan.back.why === "up";
+  const why = [
+    plan.top.why === "start" ? "Starting weights." : plan.top.why === "back" ? "Lighter after the break." : topUp ? "Heavier heavy set." : "Heavy set stays.",
+    backUp ? "Lighter sets go up too." : moreReps ? "More reps on the lighter ones." : "",
+  ].filter(Boolean).join(" ");
   return (
-    <div className="space-y-2 rounded-xl bg-(--surface-2) px-3 py-2.5">
-      <dl className="space-y-1.5">
-        {rows.map((r) => (
-          <div key={r.label} className="grid grid-cols-[64px_1fr] gap-x-2">
-            <dt className="text-[13px] leading-[22px] text-(--muted)">{r.label}</dt>
-            <dd>
-              <span className="num text-[15px] font-semibold">{r.main}</span>
-              <span className={`block text-[13px] ${r.up ? "font-semibold text-(--ok)" : "text-(--muted)"}`}>{r.sub}</span>
-            </dd>
-          </div>
-        ))}
-      </dl>
-      <p className="text-[13px] text-(--muted)">
-        The heavy set should leave one or two reps in you. Get all {shape.top} and it goes up next time. The lighter sets go up when all {shape.backSets} reach {hi}. Skip a warm-up set if you don&rsquo;t need it, just log the heavy one.
-      </p>
-    </div>
+    <PlanCard
+      last={last ? lastTimeParts(last.sets, showWithUnit, false).join(", ") : "first time"}
+      when={last ? relativeDays(last.logged_at) : "leave a rep or two in you"}
+      why={`${why} Skip a warm-up set if you don\u2019t need it.`}
+      good={topUp || backUp || moreReps}
+    >
+      <span className="block">
+        <span className={topUp ? "text-(--ok)" : ""}>{kg(plan.top.weight)}</span>
+        <span className="text-(--muted)"> × </span>
+        {shape.top}
+      </span>
+      <span className="block">
+        <span className={backUp ? "text-(--ok)" : ""}>{kg(plan.back.weight)}</span>
+        <span className="text-(--muted)"> × </span>
+        <Reps goals={plan.goals} moved={moreReps} last={backLast} />
+      </span>
+    </PlanCard>
   );
 }
 
