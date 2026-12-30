@@ -331,9 +331,10 @@ export function SessionLogger({
 
   // where you are: the set after the one you logged last. inside a superset
   // that means the next exercise in the round, not more of the same one.
+  const [openedAt] = useState(nowMs);
   const current = useMemo(
-    () => findCurrentSet(groups.map((g) => g.items.map((it) => it._ex)), sets, sided),
-    [groups, sets, sided],
+    () => findCurrentSet(groups.map((g) => g.items.map((it) => it._ex)), sets, sided, (ex, mine) => warmupLead(heavyFor(ex, baseUnit, openedAt), mine)),
+    [groups, sets, sided, baseUnit, openedAt],
   );
 
   const currentKey = current ? `${current.exerciseId}-${current.setNumber}` : null;
@@ -663,7 +664,7 @@ export function SessionLogger({
           label={
             sided.has(current.exerciseId)
               ? `Set ${roundOf(current.setNumber)} ${sideWord(sideOf(current.setNumber)).toLowerCase()}, ${current.name}`
-              : `Set ${current.setNumber}, ${current.name}`
+              : `${current.say}, ${current.name}`
           }
           raised={restOn && restSecondsLeft !== null}
         />
@@ -711,13 +712,15 @@ function findCurrentSet(
   order: Exercise[][],
   sets: SessionSet[],
   sided: Set<string>,
-): { exerciseId: string; setNumber: number; name: string } | null {
+  leadOf: (ex: Exercise, mine: SessionSet[]) => WarmupLead | null,
+): { exerciseId: string; setNumber: number; name: string; say: string } | null {
   const nextOpen = (ex: Exercise): number | null => {
     const mine = sets.filter((s) => s.exercise_id === ex.exercise_id);
     const perRound = sided.has(ex.exercise_id) ? 2 : 1;
-    const goal = ex.prescribed_sets * perRound + mine.filter((s) => s.is_warmup).length;
+    const lead = leadOf(ex, mine);
+    const goal = ex.prescribed_sets * perRound + (lead ? lead.count + lead.later : mine.filter((s) => s.is_warmup).length);
     const taken = new Set(mine.map((s) => s.set_number));
-    for (let n = 1; n <= goal; n++) if (!taken.has(n)) return n;
+    for (let n = lead?.closed ? lead.count + 1 : 1; n <= goal; n++) if (!taken.has(n)) return n;
     return null;
   };
   const last = [...sets].sort((a, b) =>
@@ -729,7 +732,7 @@ function findCurrentSet(
     const taken = sets.some(
       (s) => s.exercise_id === last.exercise_id && s.set_number === last.set_number + 1,
     );
-    if (ex && !taken) return { exerciseId: ex.exercise_id, setNumber: last.set_number + 1, name: ex.name };
+    if (ex && !taken) return { exerciseId: ex.exercise_id, setNumber: last.set_number + 1, name: ex.name, say: "" };
   }
   let gi = 0;
   let start = 0;
@@ -743,7 +746,10 @@ function findCurrentSet(
     for (let j = 0; j < g.length; j++) {
       const ex = g[(k === 0 ? start + j : j) % g.length];
       const n = nextOpen(ex);
-      if (n != null) return { exerciseId: ex.exercise_id, setNumber: n, name: ex.name };
+      if (n == null) continue;
+      const lead = leadOf(ex, sets.filter((s) => s.exercise_id === ex.exercise_id));
+      const say = !lead ? `Set ${n}` : n <= lead.count ? "Warm-up" : `Set ${n - lead.count - lead.later}`;
+      return { exerciseId: ex.exercise_id, setNumber: n, name: ex.name, say };
     }
   }
   return null;
@@ -1364,7 +1370,10 @@ function SetList({
 
   // warmups don't count toward the prescribed working-set goal, so
   // reserve an extra row for each warmup already logged.
-  const warmupCount = sets.filter((s) => s.is_warmup).length;
+  const [openedAt] = useState(nowMs);
+  const heavy = useMemo(() => heavyFor(exercise, base, openedAt), [exercise, base, openedAt]);
+  const lead = warmupLead(heavy, sets);
+  const warmupCount = lead ? lead.count + lead.later : sets.filter((s) => s.is_warmup).length;
   const maxSet = Math.max(
     exercise.prescribed_sets * (sided ? 2 : 1) + warmupCount,
     ...sets.map((s) => s.set_number),
@@ -1373,11 +1382,12 @@ function SetList({
 
   const rows: Array<{ n: number; logged: SessionSet | null }> = [];
   for (let n = 1; n <= maxSet; n++) {
-    rows.push({
-      n,
-      logged: sets.find((s) => s.set_number === n) ?? null,
-    });
+    const logged = sets.find((s) => s.set_number === n) ?? null;
+    // a warm-up you skipped has nothing to say once the heavy set is done
+    if (!logged && lead?.closed && n <= lead.count) continue;
+    rows.push({ n, logged });
   }
+  const buildUpFor = (n: number) => (lead && !lead.closed && n <= lead.count ? heavy?.buildUp[n - 1] ?? null : null);
 
   // last time was logged per side: same set number. last time had one row
   // for both sides: that round's row, since its reps were per side anyway.
@@ -1387,21 +1397,20 @@ function SetList({
     return exercise.last_session?.sets.find((s) => s.set_number === want) ?? null;
   };
 
-  const [openedAt] = useState(nowMs);
-  const heavy = useMemo(() => heavyFor(exercise, base, openedAt), [exercise, base, openedAt]);
   const shape = heavyShape(exercise.prescribed_reps);
-  // a logged warm-up takes a set number, and the heavy set is the first
-  // working one, not whatever is numbered 1
-  const targetFor = (n: number) =>
-    repTargetForSet(
-      exercise.prescribed_reps,
-      shape ? n - sets.filter((s) => s.is_warmup && s.set_number < n).length : roundFor(n),
-    );
+  // warm-ups take set numbers, and the heavy set is the first working one,
+  // not whatever is numbered 1
+  const workingNumber = (n: number) =>
+    lead ? n - lead.count - sets.filter((s) => s.is_warmup && s.set_number > lead.count && s.set_number < n).length : n;
+  const targetFor = (n: number) => repTargetForSet(exercise.prescribed_reps, lead ? Math.max(1, workingNumber(n)) : roundFor(n));
+  const rowLabel = (n: number, warm: boolean) => (lead ? (warm ? "W" : String(workingNumber(n))) : slotLabel(n, sided));
 
   const suggestedForSet = (
     n: number,
   ): { weight: number | null; reps: number | null; weightKnown: boolean } => {
     const target = targetFor(n);
+    const buildUp = buildUpFor(n);
+    if (buildUp) return { weight: convert(buildUp.weight, "kg", base), reps: buildUp.reps, weightKnown: true };
     if (heavy && shape) {
       const working = sets.filter((s) => !s.is_warmup && s.set_number < n).sort((a, b) => a.set_number - b.set_number);
       if (target.text === String(shape.top)) {
@@ -1659,12 +1668,12 @@ function SetList({
             <li key={r.n} id={`set-${exercise.exercise_id}-${r.n}`} className={`scroll-mt-32 ${gap}`}>
               <SetEditor
                 setNumber={r.n}
-                label={sided ? `Set ${roundOf(r.n)}, ${sideWord(sideOf(r.n)).toLowerCase()} side` : undefined}
+                label={sided ? `Set ${roundOf(r.n)}, ${sideWord(sideOf(r.n)).toLowerCase()} side` : lead ? (buildUpFor(r.n) || r.logged?.is_warmup ? "Warm-up set" : `Set ${workingNumber(r.n)}`) : undefined}
                 initialWeight={toShown(r.logged?.weight ?? suggest.weight)}
                 unit={unit}
                 onUnitChange={setUnit}
                 initialReps={r.logged?.reps ?? suggest.reps}
-                initialIsWarmup={r.logged?.is_warmup ?? false}
+                initialIsWarmup={r.logged?.is_warmup ?? !!buildUpFor(r.n)}
                 finished={finished}
                 showDelete={!!r.logged}
                 weightConv={weightConv}
@@ -1703,7 +1712,7 @@ function SetList({
                 metres={metres}
                 suffix={rowSuffix}
                 bodyweight={bodyweightMove}
-                label={slotLabel(r.n, sided)}
+                label={rowLabel(r.n, r.logged.is_warmup)}
                 shownWeight={toShown(r.logged.weight)}
                 unitLabel={unitLabel}
                 onEdit={() => setExpandedSetNumber(r.n)}
@@ -1713,6 +1722,8 @@ function SetList({
         }
         const suggest = suggestedForSet(r.n);
         const target = targetFor(r.n);
+        const warm = buildUpFor(r.n);
+        const heavySet = !!lead && !warm && workingNumber(r.n) === 1;
         return (
           <li key={r.n} id={`set-${exercise.exercise_id}-${r.n}`} className={`scroll-mt-32 ${gap}`}>
             <QuickLogRow
@@ -1720,14 +1731,14 @@ function SetList({
               metres={metres}
               suffix={rowSuffix}
               bodyweight={bodyweightMove}
-              label={slotLabel(r.n, sided)}
-              sideName={sided ? sideWord(sideOf(r.n)) : null}
+              label={rowLabel(r.n, !!warm)}
+              sideName={sided ? sideWord(sideOf(r.n)) : warm ? "Warm-up" : heavySet ? "Heavy set" : null}
               weight={toShown(suggest.weight)}
               unitLabel={unitLabel}
               weightKnown={suggest.weightKnown}
               reps={suggest.reps}
               targetText={target.text}
-              showTarget={target.perSet}
+              showTarget={target.perSet && !warm && !heavySet}
               current={currentSet === `${exercise.exercise_id}-${r.n}`}
               onExpand={() => setExpandedSetNumber(r.n)}
               onQuickLog={async () => {
@@ -1741,7 +1752,7 @@ function SetList({
                   weight: suggest.weight,
                   reps: suggest.reps,
                   rpe: null,
-                  is_warmup: false,
+                  is_warmup: !!warm,
                   notes: null,
                   side: sideFor(r.n),
                 });
@@ -2981,6 +2992,18 @@ function RangeLine({ exercise, showWithUnit }: { exercise: Exercise; showWithUni
   return <p className={`text-[13px] font-semibold ${tone}`}>{text}</p>;
 }
 
+// how many set numbers sit in front of the heavy set. before it's logged
+// that's the planned warm-ups, after it's whatever you really did
+type WarmupLead = { count: number; later: number; closed: boolean };
+function warmupLead(heavy: HeavyPlan | null, sets: SessionSet[]): WarmupLead | null {
+  if (!heavy) return null;
+  const firstWorking = Math.min(...sets.filter((s) => !s.is_warmup).map((s) => s.set_number));
+  const closed = Number.isFinite(firstWorking);
+  const warm = sets.filter((s) => s.is_warmup).map((s) => s.set_number);
+  const count = closed ? firstWorking - 1 : Math.max(heavy.buildUp.length, 0, ...warm);
+  return { count, later: warm.filter((n) => n > count).length, closed };
+}
+
 function heavyFor(exercise: Exercise, base: Unit, now: number): HeavyPlan | null {
   const shape = heavyShape(exercise.prescribed_reps);
   if (!shape || exercise.swapped_from) return null;
@@ -3010,7 +3033,6 @@ function HeavyLine({ exercise, showWithUnit }: { exercise: Exercise; showWithUni
   const why = { start: "Starting weight", up: "Up from last time", stay: "Same as last time", back: "Lighter after the break" };
   const hi = shape.back.split("-")[1];
   const rows = [
-    { label: "Build up", main: plan.buildUp.map((b) => `${kg(b.weight)} × ${b.reps}`).join(", "), sub: "Not logged" },
     { label: "Heavy", main: `${kg(plan.top.weight)} × ${shape.top}`, sub: why[plan.top.why], up: plan.top.why === "up" },
     { label: "Then", main: `${kg(plan.back.weight)}, ${shape.backSets} × ${shape.back}`, sub: why[plan.back.why], up: plan.back.why === "up" },
   ];
@@ -3028,7 +3050,7 @@ function HeavyLine({ exercise, showWithUnit }: { exercise: Exercise; showWithUni
         ))}
       </dl>
       <p className="text-[13px] text-(--muted)">
-        The heavy set should leave one or two reps in you. Get all {shape.top} and it goes up next time. The lighter sets go up when all {shape.backSets} reach {hi}.
+        The heavy set should leave one or two reps in you. Get all {shape.top} and it goes up next time. The lighter sets go up when all {shape.backSets} reach {hi}. Skip a warm-up set if you don&rsquo;t need it, just log the heavy one.
       </p>
     </div>
   );
