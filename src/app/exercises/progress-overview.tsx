@@ -128,13 +128,14 @@ function Stat({ label, value, sub }: { label: string; value: string; sub: string
   );
 }
 
+export type RecoveryRow = { id: string; date: string; title: string; end: number; drop: number };
 export type HeartRow = { id: string; date: string; km: number; hr: number; beatsPerKm: number; test: boolean };
 
 const shortDate = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 
 // is the heart getting stronger? the test answers it every six weeks, and
 // beats per km gives a rough answer after every easy run
-export function HeartProgress({ rows }: { rows: HeartRow[] }) {
+export function HeartProgress({ rows, recoveries }: { rows: HeartRow[]; recoveries: RecoveryRow[] }) {
   const tests = rows.filter((r) => r.test);
   const first = tests[0];
   const last = tests[tests.length - 1];
@@ -175,6 +176,26 @@ export function HeartProgress({ rows }: { rows: HeartRow[] }) {
               </li>
             ))}
           </ul>
+        </div>
+      )}
+      {recoveries.length > 0 && (
+        <div>
+          <div className="mb-1 flex items-baseline justify-between">
+            <span className="text-[14px] font-semibold">Recovery, first minute</span>
+            <span className="text-[12px] text-(--muted)">beats down, more is fitter</span>
+          </div>
+          <ul className="divide-y divide-(--border)">
+            {recoveries.map((r) => (
+              <li key={r.id} className="flex items-baseline gap-3 py-2 text-[14px]">
+                <span className="num w-14 shrink-0 text-(--muted)">{shortDate(r.date)}</span>
+                <span className="min-w-0 flex-1 truncate text-(--muted)">
+                  {r.title}, ended at {r.end}
+                </span>
+                <span className="num text-[17px]">{r.drop}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1 text-[12px] text-(--muted)">Compare runs that ended about as high. The test run is the fairest one.</p>
         </div>
       )}
     </section>

@@ -54,7 +54,7 @@ export async function loadWeek(supabase: Supabase, userId: string, mondayIso: st
       .lte("started_at", `${addDays(mondayIso, 7)}T00:00:00Z`),
     supabase
       .from("cardio_logs")
-      .select("id, logged_on, kind, session, machine, minutes, km, speeds")
+      .select("id, logged_on, kind, session, machine, minutes, km, speeds, avg_hr, hr_end, hr_1min, hr_2min")
       .eq("user_id", userId)
       .gte("logged_on", mondayIso)
       .lte("logged_on", addDays(mondayIso, 6))

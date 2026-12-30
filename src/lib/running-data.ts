@@ -12,10 +12,20 @@ export type CardioLog = {
   minutes: number | null;
   km?: number | null;
   avg_hr?: number | null;
+  // when the run stopped, then one and two minutes later
+  hr_end?: number | null;
+  hr_1min?: number | null;
+  hr_2min?: number | null;
   speeds?: unknown;
 };
 
 // logs from before the running plan only have a kind
+// how far heart rate falls in the first minute after stopping. a bigger
+// drop is a fitter heart, but only next to runs that ended about as high
+export function recoveryOf(log: Pick<CardioLog, "hr_end" | "hr_1min">): number | null {
+  return log.hr_end != null && log.hr_1min != null ? log.hr_end - log.hr_1min : null;
+}
+
 export function sessionOf(log: Pick<CardioLog, "kind" | "session">): SessionId {
   if (log.session) return log.session;
   if (log.kind === "intervals") return "intervals";

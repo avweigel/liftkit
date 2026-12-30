@@ -62,7 +62,7 @@ Tables (all have RLS enabled):
 - `session_swaps`: a planned exercise replaced for one session.
 - `exercise_setups`: seat, pin and box heights, one per user and exercise.
 - `day_overrides`: what changed on one date (lift, rest, run, core). Null means as planned.
-- `cardio_logs`: runs, walks and machines. Fields: `logged_on`, `session`, `machine`, `minutes`, `km`, `avg_hr`, `notes` ("earned" when finished as planned), `speeds` (jsonb, `[{s, kmh, incline?}]` in order).
+- `cardio_logs`: runs, walks and machines. Fields: `logged_on`, `session`, `machine`, `minutes`, `km`, `avg_hr`, `hr_end`, `hr_1min`, `hr_2min` (after stopping), `notes` ("earned" when finished as planned), `speeds` (jsonb, `[{s, kmh, incline?}]` in order).
 - `routine_logs`: warm-ups, stretches and evening mobility, done or skipped.
 - `pain_logs`: a 0 to 3 score per day and context.
 

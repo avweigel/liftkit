@@ -5,10 +5,10 @@ import { getUnitPrefs } from "@/lib/measurement";
 import { PageHeader } from "@/components/page-header";
 import { ExerciseBrowser, type LibraryItem, type RecentItem } from "./exercise-browser";
 import { NormalizeButton } from "./normalize-button";
-import { HeartProgress, LiftProgress, RunningProgress, WristSnapshot, type HeartRow, type LiftRow, type WeekRow } from "./progress-overview";
+import { HeartProgress, LiftProgress, RunningProgress, WristSnapshot, type HeartRow, type LiftRow, type RecoveryRow, type WeekRow } from "./progress-overview";
 import { addDays, localToday, weekStart } from "@/lib/local-date";
-import { buildSession, DEFAULT_RUN_PROFILE, sessionKm, WEEKLY, type SessionId } from "@/lib/program/running";
-import { sessionOf, type CardioLog } from "@/lib/running-data";
+import { buildSession, DEFAULT_RUN_PROFILE, SESSION_TITLES, sessionKm, WEEKLY, type SessionId } from "@/lib/program/running";
+import { recoveryOf, sessionOf, type CardioLog } from "@/lib/running-data";
 
 const WEEKS = 12;
 // the lifts whose top set is the strength story
@@ -50,7 +50,7 @@ export default async function ExercisesPage() {
   const { stored, shown } = await getUnitPrefs();
   const today = localToday();
   const firstWeek = addDays(weekStart(today), -7 * (WEEKS - 1));
-  const [{ data: library }, { data: recentSets }, { data: cardio }, { data: heartLogs }] = await Promise.all([
+  const [{ data: library }, { data: recentSets }, { data: cardio }, { data: heartLogs }, { data: recoveryLogs }] = await Promise.all([
     supabase
       .from("exercises")
       .select("id,name,primary_muscle,equipment,owner_id")
@@ -80,6 +80,17 @@ export default async function ExercisesPage() {
       .in("machine", ["runwalk", "test"])
       .not("avg_hr", "is", null)
       .order("logged_on", { ascending: true })
+      .returns<CardioLog[]>(),
+    supabase
+      .from("cardio_logs")
+      .select("id, logged_on, kind, session, machine, minutes, km, hr_end, hr_1min, hr_2min")
+      .eq("user_id", user!.id)
+      .not("hr_end", "is", null)
+      .not("hr_1min", "is", null)
+      // a walk barely raises it, so there's nothing to fall from
+      .neq("session", "walk")
+      .order("logged_on", { ascending: false })
+      .limit(8)
       .returns<CardioLog[]>(),
   ]);
 
@@ -117,6 +128,14 @@ export default async function ExercisesPage() {
     .filter((c) => c.avg_hr != null && Number(c.km) > 0 && c.minutes != null)
     .map((c) => ({ id: c.id, date: c.logged_on, km: Number(c.km), hr: c.avg_hr!, beatsPerKm: Math.round((c.avg_hr! * c.minutes!) / Number(c.km)), test: c.machine === "test" }));
 
+  const recoveries: RecoveryRow[] = (recoveryLogs ?? []).map((c) => ({
+    id: c.id,
+    date: c.logged_on,
+    title: c.machine === "test" ? "Test run" : c.machine === "hillsprint" ? "Hill sprints" : SESSION_TITLES[sessionOf(c)],
+    end: c.hr_end!,
+    drop: recoveryOf(c)!,
+  }));
+
   // the main lifts: top working set per session, in the shown unit
   const lifts: LiftRow[] = MAIN_LIFTS.flatMap((name) => {
     const ex = (library ?? []).find((r) => r.name === name);
@@ -152,7 +171,7 @@ export default async function ExercisesPage() {
       <PageHeader title="Progress" subtitle="Running, strength and the wrist. Every lift is further down." />
 
       <RunningProgress weeks={weeks} goalRuns={WEEKLY.length} />
-      <HeartProgress rows={hearts} />
+      <HeartProgress rows={hearts} recoveries={recoveries} />
       <LiftProgress lifts={lifts} />
       <WristSnapshot />
 

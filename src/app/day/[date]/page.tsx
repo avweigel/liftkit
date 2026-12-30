@@ -10,6 +10,7 @@ import { loadWeek } from "@/lib/week-data";
 import { loadRunProfile } from "@/lib/running-data";
 import { DayChange, DaySwaps, type SwapOptions } from "@/app/day-swaps";
 import { DayExerciseList } from "@/app/dashboard";
+import { RunHeart } from "@/app/run-heart";
 import { RunSpeeds } from "@/app/run-speeds";
 import { DoThisToday } from "./do-this-today";
 import { classifyDay } from "@/lib/program/day-profile";
@@ -175,6 +176,12 @@ export default async function DayPage({ params }: Params) {
             />
           )}
         </div>
+
+        {ran && (ran.avg_hr != null || ran.hr_1min != null) && (
+          <div className="border-t border-(--border) p-5">
+            <RunHeart log={ran} bare />
+          </div>
+        )}
 
         {ran?.speeds != null && (
           <div className="border-t border-(--border) p-5">
