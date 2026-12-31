@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { CardioStep } from "../log/[sessionId]/cardio-timer";
 
 // what the page knows about the run: speeds, distance, how to end it
@@ -44,9 +44,13 @@ type Props = RunControls & {
 };
 
 // the whole phone while you're running. nothing scrolls, nothing is small,
-// and every button is a square big enough for a bouncing thumb. anything that ends or changes the session sits behind pause.
+// and each half of a row is one big target, so a bouncing thumb can't
+// miss. anything that ends or changes the session sits behind pause.
 export function RunScreen(p: Props) {
   useEffect(() => {
+    // iphones can put the touch areas of a fixed screen somewhere else than
+    // where it's drawn when the page behind it is scrolled as it locks
+    window.scrollTo(0, 0);
     const before = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     // safari shows a strip of the page under its own toolbar, so the page
@@ -105,7 +109,7 @@ export function RunScreen(p: Props) {
 
       {p.dials ? (
         <>
-          <div className="flex min-h-0 flex-1 flex-col justify-center gap-3">
+          <div className="flex min-h-0 flex-1 flex-col justify-center">
             <DialRow names={["Slower", "Faster"]} amount="0.1" onDown={p.dials.speed.onDown} onUp={p.dials.speed.onUp} fixed={p.walking}>
               <div className={`num text-[min(23vw,14vh)] leading-[0.85] ${p.dials.speed.fresh && !p.flashing ? "text-(--accent)" : ""}`}>{p.dials.speed.shown}</div>
               <div className="mt-1 text-[16px] font-semibold">{[p.dials.speed.unit, p.dials.speed.by].filter(Boolean).join(", ")}</div>
@@ -117,7 +121,7 @@ export function RunScreen(p: Props) {
               </div>
               <div className="mt-1.5 text-[16px] font-semibold">{p.dials.incline.fresh ? "Set incline now" : ["incline", p.dials.incline.by].filter(Boolean).join(", ")}</div>
             </DialRow>
-            <div className="text-center">
+            <div className="pt-2 text-center">
               <div className="num text-[min(15vw,8vh)] leading-none">{p.stepLeft}</div>
               {p.dials.next && <div className="mt-1 text-[18px] font-semibold">then {p.dials.next}</div>}
               {p.dials.note && <div className="mt-0.5 text-[15px] leading-snug">{p.dials.note}</div>}
@@ -152,16 +156,34 @@ export function RunScreen(p: Props) {
   );
 }
 
-// one thing the treadmill can do: its number in the middle, a square button
-// on each side. fixed leaves the number and takes the buttons away
+// one thing the treadmill can do. the squares show where to aim, but the
+// whole left half goes down and the whole right half goes up, number and
+// all. fixed leaves the number and takes the buttons away
 function DialRow({ names, amount, onDown, onUp, fixed = false, lit = false, children }: { names: [string, string]; amount: string; onDown: () => void; onUp: () => void; fixed?: boolean; lit?: boolean; children: ReactNode }) {
-  const size = "h-[min(24vw,14vh)] w-[min(24vw,14vh)] shrink-0";
   return (
-    <div className={`flex items-center justify-between gap-2 rounded-[28px] ${lit ? "bg-(--accent) text-(--accent-contrast)" : ""}`}>
-      <div className={size}>{!fixed && <SpeedButton label={names[0]} sign="−" amount={amount} onTap={onDown} />}</div>
-      <div className="min-w-0 flex-1 text-center">{children}</div>
-      <div className={size}>{!fixed && <SpeedButton label={names[1]} sign="+" amount={amount} onTap={onUp} />}</div>
+    <div className="relative flex max-h-[24vh] min-h-0 flex-1 items-center justify-center py-1.5">
+      <div className={`absolute inset-x-0 inset-y-1.5 rounded-[28px] ${lit ? "bg-(--accent)" : ""}`} aria-hidden />
+      {!fixed && (
+        <>
+          <HoldButton label={`${names[0]} by ${amount}`} onTap={onDown} className="absolute inset-y-0 left-0 w-1/2 justify-start">
+            <Square sign="−" amount={amount} />
+          </HoldButton>
+          <HoldButton label={`${names[1]} by ${amount}`} onTap={onUp} className="absolute inset-y-0 right-0 w-1/2 justify-end">
+            <Square sign="+" amount={amount} />
+          </HoldButton>
+        </>
+      )}
+      <div className={`pointer-events-none relative text-center ${lit ? "text-(--accent-contrast)" : ""}`}>{children}</div>
     </div>
+  );
+}
+
+function Square({ sign, amount }: { sign: string; amount: string }) {
+  return (
+    <span className="flex aspect-square h-full max-h-[27vw] flex-col items-center justify-center rounded-[28px] bg-(--surface-2) text-(--foreground) group-data-[down]:bg-(--accent) group-data-[down]:text-(--accent-contrast)">
+      <span className="text-[52px] font-semibold leading-[0.7]">{sign}</span>
+      <span className="mt-2.5 text-[15px] font-semibold">{amount}</span>
+    </span>
   );
 }
 
@@ -223,50 +245,57 @@ function LiveToggle({ label, on, onChange }: { label: string; on: boolean; onCha
   );
 }
 
-// a tap is 0.1, like the treadmill. holding it down keeps going.
-function SpeedButton({ label, sign, amount, onTap }: { label: string; sign: string; amount: string; onTap: () => void }) {
+// counts when the finger lands, not when it lifts. a click needs the finger
+// to come off where it went down, and at a run it often doesn't. holding
+// keeps going. the square lights up so you know it took
+const HOLD_MS = 450;
+const REPEAT_MS = 180;
+function HoldButton({ label, onTap, className, children }: { label: string; onTap: () => void; className: string; children: ReactNode }) {
   const latest = useRef(onTap);
   useEffect(() => {
     latest.current = onTap;
   }, [onTap]);
   const wait = useRef<ReturnType<typeof setTimeout> | null>(null);
   const repeat = useRef<ReturnType<typeof setInterval> | null>(null);
-  const held = useRef(false);
-  const stop = () => {
+  const landed = useRef(false);
+  const [down, setDown] = useState(false);
+  const clear = () => {
     if (wait.current) clearTimeout(wait.current);
     if (repeat.current) clearInterval(repeat.current);
     wait.current = null;
     repeat.current = null;
   };
-  useEffect(() => stop, []);
-  const press = () => {
-    stop();
-    held.current = false;
-    wait.current = setTimeout(() => {
-      held.current = true;
-      latest.current();
-      repeat.current = setInterval(() => latest.current(), 180);
-    }, 450);
+  const lift = () => {
+    clear();
+    setDown(false);
   };
+  useEffect(() => clear, []);
   return (
     <button
       type="button"
-      onPointerDown={press}
-      onPointerUp={stop}
-      onPointerCancel={stop}
-      onPointerLeave={stop}
+      aria-label={label}
+      data-down={down || undefined}
+      onPointerDown={() => {
+        clear();
+        landed.current = true;
+        setDown(true);
+        latest.current();
+        wait.current = setTimeout(() => {
+          repeat.current = setInterval(() => latest.current(), REPEAT_MS);
+        }, HOLD_MS);
+      }}
+      onPointerUp={lift}
+      onPointerCancel={lift}
+      onPointerLeave={lift}
       onContextMenu={(e) => e.preventDefault()}
       onClick={() => {
-        // the end of a hold also arrives as a click: it already counted
-        if (!held.current) latest.current();
-        held.current = false;
+        // a keyboard or a screen reader clicks without a finger landing
+        if (!landed.current) latest.current();
+        landed.current = false;
       }}
-      className="btn btn-secondary flex h-full w-full flex-col items-center justify-center gap-0 px-0 [-webkit-touch-callout:none]"
-      style={{ borderRadius: 28 }}
-      aria-label={`${label} by ${amount}`}
+      className={`group flex touch-none items-center py-1.5 outline-offset-[-4px] [-webkit-touch-callout:none] ${className}`}
     >
-      <span className="text-[52px] font-semibold leading-[0.7]">{sign}</span>
-      <span className="mt-2.5 text-[15px] font-semibold">{amount}</span>
+      {children}
     </button>
   );
 }
