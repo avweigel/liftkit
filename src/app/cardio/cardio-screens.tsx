@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { logCardio } from "@/lib/actions/cardio";
 import { isTreadmill, MACHINE_NAMES, type Machine, type Session, type SessionId } from "@/lib/program/running";
-import { beltAt, hillAt, hillPlan, INCLINE_STEP, inclineOf, isRunStep, kmOf, offsetAt, paceAt, shifted, slopeOf, speedOf, speedsRun, tiltAt, walkingAt, type PaceChange, type SpeedSegment } from "@/lib/program/belt";
+import { beltAt, hillAt, hillPlan, INCLINE_STEP, inclineOf, isRunStep, kmOf, offsetAt, paceAt, shifted, slopeOf, speedOf, speedsRun, tiltAt, walkingAt, type PaceChange, type SpeedSegment, cutAt, secondsTo, withMore } from "@/lib/program/belt";
 import { useContext } from "react";
 import { MeasurementContext } from "@/lib/display/units";
 import type { RunControls } from "./run-screen";
@@ -39,6 +39,7 @@ function useLog(session: SessionId, machine: Machine) {
           window.localStorage.removeItem(key);
           window.localStorage.removeItem(`${key}.pace`);
           window.localStorage.removeItem(`${key}.finish`);
+          window.localStorage.removeItem(`${key}.goal`);
         } catch {}
         router.push("/");
       } catch (e) {
@@ -63,7 +64,7 @@ export function CardioRun({
   const [day] = useState(() => new Date().toISOString().slice(0, 10));
   const elapsed = useRef(0);
   const [started, setStarted] = useState(false);
-  const total = session.steps.reduce((n, s) => n + s.seconds, 0);
+  const plannedTotal = session.steps.reduce((n, s) => n + s.seconds, 0);
   const bySpeed = isTreadmill(session.machine);
   const metric = useContext(MeasurementContext) !== "imperial";
 
@@ -112,22 +113,48 @@ export function CardioRun({
       else window.localStorage.removeItem(finishKey);
     } catch {}
   };
-  const plan = quick && session.finish ? session.finish : session.steps;
-  const canChooseFinish = !!session.finish && elapsedS < total - (session.steps.at(-1)?.seconds ?? 0) + (session.finish.at(-1)?.seconds ?? 0);
+  // kept going past the plan, to this many km. the length follows the speed,
+  // so it ends on the distance whatever you do on the way
+  const goalKey = `${dayKey(session.id, session.machine, day)}.goal`;
+  const [goal, setGoal] = useState<number | null>(null);
+  // the clock picks itself back up after a reload, and it has to know how
+  // long the run is by then
+  const [restored, setRestored] = useState(false);
+  useEffect(() => {
+    try {
+      const saved = Number(window.localStorage.getItem(goalKey));
+      // restoring from storage can only happen after mount
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      if (saved > 0) setGoal(saved);
+    } catch {}
+    setRestored(true);
+  }, [goalKey]);
+  const keepGoing = (km: number) => {
+    setGoal(km);
+    try {
+      window.localStorage.setItem(goalKey, String(km));
+    } catch {}
+  };
+  const planned = quick && session.finish ? session.finish : session.steps;
+  const longer = goal ? withMore(planned) : planned;
+  // a walk you tapped is a break, not the plan for the rest of the run, so
+  // the estimate has you running again from here
+  const tappedWalk = walkingAt(changes, elapsedS);
+  const pace = paceAt(longer, elapsedS);
+  const offset = offsetAt(changes, elapsedS, pace);
+  const expected = tappedWalk ? [...changes, { at: elapsedS + 1, kmh: offset, pace }] : changes;
+  const total = goal ? Math.max(plannedTotal, secondsTo(goal, longer, expected)) : plannedTotal;
+  const plan = goal ? cutAt(longer, total) : planned;
+  const canChooseFinish = !!session.finish && elapsedS < plannedTotal - (session.steps.at(-1)?.seconds ?? 0) + (session.finish.at(-1)?.seconds ?? 0);
   const isHill = plan.some((st) => st.hill);
   const steps = isHill ? hillPlan(plan, elapsedS, changes) : shifted(plan, changes, elapsedS);
-  const pace = paceAt(plan, elapsedS);
-  const offset = offsetAt(changes, elapsedS, pace);
   const hasRunSteps = bySpeed && plan.some(isRunStep);
   const speedsSoFar = speedsRun(plan, elapsedS, changes);
   const kmSoFar = kmOf(speedsSoFar);
   // the rest of the run at the offset that holds now
   const speedsTotal = speedsRun(plan, total, changes);
   const kmTotal = kmOf(speedsTotal);
-  // a walk you tapped is a break, not the plan for the rest of the run, so
-  // the estimate has you running again from here
-  const tappedWalk = walkingAt(changes, elapsedS);
-  const kmExpected = tappedWalk ? kmOf(speedsRun(plan, total, [...changes, { at: elapsedS + 1, kmh: offset, pace }])) : kmTotal;
+  const kmExpected = tappedWalk ? kmOf(speedsRun(plan, total, expected)) : kmTotal;
   const { kmh: belt, walking, early, canRun } = beltAt(plan, elapsedS, changes);
   const nudge = (d: number) => change(Math.round((offset + d) * 10) / 10, { run: early });
   // one press of the treadmill's own button. holding it down repeats
@@ -182,6 +209,11 @@ export function CardioRun({
     const to = Math.min(15, Math.max(0, incline + d));
     change(offset, { walk: tappedWalk || undefined, run: early || undefined, slope, tilt: tilt + (to - incline) });
   };
+  // offered once you're in the last run, when you know what's left in you.
+  // the test has to be the same run every time, so it stays as it is
+  const unitKm = metric ? 1 : 1.609344;
+  const nextWhole = Math.floor(kmExpected / unitKm + 0.05) + 1;
+  const inLastRun = at >= steps.findLastIndex(isRunStep);
   const signed = (n: number, text: string) => (n === 0 ? "" : `${n > 0 ? "+" : "−"}${text}`);
   const speedBy = hill ? hillSpeedBy : offset;
   const inclineBy = hill ? hillBy : tilt;
@@ -209,6 +241,7 @@ export function CardioRun({
         : null,
     walking: !isHill && walking,
     toggle: canChooseFinish ? { label: `Quick finish, ${finishLine}`, on: quick, onChange: chooseQuick } : null,
+    more: hasRunSteps && session.machine !== "test" ? { label: `Keep going to ${nextWhole} ${metric ? "km" : "mi"}`, now: inLastRun, onTap: () => keepGoing(nextWhole * unitKm) } : null,
     // from a walk this is Run: back to the programmed speed. in a planned
     // walk that means the next run's speed, a little ahead of time
     onWalk: hasRunSteps && canRun ? () => change(offset, walking ? (tappedInRun ? {} : { run: true }) : early ? {} : { walk: true }) : null,
@@ -221,7 +254,9 @@ export function CardioRun({
       setChanges([]);
       setStarted(false);
       setQuick(false);
+      setGoal(null);
       try {
+        window.localStorage.removeItem(goalKey);
         window.localStorage.removeItem(finishKey);
         window.localStorage.removeItem(offsetKey);
       } catch {}
@@ -258,23 +293,24 @@ export function CardioRun({
         </label>
       )}
       <CardioTimer
+        key={restored ? "ready" : "first"}
         big
         runControls={controls}
         totalSeconds={total}
         steps={steps}
         nowLabel={bySpeed ? "Set to" : "Now"}
-        persistKey={dayKey(session.id, session.machine, day)}
+        persistKey={restored ? dayKey(session.id, session.machine, day) : undefined}
         onElapsed={(ms) => {
           elapsed.current = ms;
           if (!started && ms > 0) setStarted(true);
           const sec = Math.floor(ms / 1000);
           setElapsedS((prev) => (prev === sec ? prev : sec));
         }}
-        onComplete={() => log(session.minutes, measured ? kmTotal : null, measured ? speedsTotal : null)}
+        onComplete={() => log(goal ? Math.round(total / 60) : session.minutes, measured ? kmTotal : null, measured ? speedsTotal : null)}
       />
       <p className="text-[13px] text-(--muted)">
         {hasRunSteps
-          ? "Once it starts, buttons change the speed and incline or drop you to a walk, and the app saves what you ran. Pause to finish early. Heart rate wins: over the range, slow down."
+          ? "Once it starts, buttons change the speed and incline or drop you to a walk, and the app saves what you ran. Pause to finish early, or keep going to the next whole km when the last run starts. Heart rate wins: over the range, slow down."
           : isHill
             ? "Once it starts, buttons change the speed and incline, and the app saves what you walked. Pause to finish early. Heart rate wins: over the range, ease off."
             : "Go by heart rate and feel. Pause to finish early. It logs itself when the timer ends."}

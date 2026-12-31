@@ -16,6 +16,9 @@ export type RunControls = {
   onWalk: (() => void) | null;
   // something to switch on or off mid-run, without pausing
   toggle: { label: string; on: boolean; onChange: (on: boolean) => void } | null;
+  // run on past the plan to the next whole distance. now: worth showing
+  // while you run, otherwise it waits on the paused screen
+  more: { label: string; now: boolean; onTap: () => void } | null;
   distance: string | null;
   finishText: string;
   onFinish: () => void;
@@ -84,6 +87,7 @@ export function RunScreen(p: Props) {
         </button>
         {p.error && <p className="text-center text-[15px] text-(--danger)">{p.error}</p>}
         {p.toggle && <LiveToggle {...p.toggle} />}
+        {p.more && <MoreButton label={p.more.label} onTap={p.more.onTap} />}
         <div className="flex min-h-12 flex-wrap items-center justify-center gap-2">
           {p.pausedExtra}
           <button type="button" onClick={p.onReset} disabled={p.saving} className="h-12 px-4 text-[15px] font-semibold text-(--muted)">
@@ -127,7 +131,7 @@ export function RunScreen(p: Props) {
               {p.dials.note && <div className="mt-0.5 text-[15px] leading-snug">{p.dials.note}</div>}
             </div>
           </div>
-          {p.toggle && <LiveToggle {...p.toggle} />}
+          {p.toggle ? <LiveToggle {...p.toggle} /> : p.more?.now ? <MoreButton label={p.more.label} onTap={p.more.onTap} /> : null}
         </>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center text-center">
@@ -223,6 +227,14 @@ function RunMap({ steps, stepIndex, stepFraction, inverted = false, low = false 
         );
       })}
     </div>
+  );
+}
+
+function MoreButton({ label, onTap }: { label: string; onTap: () => void }) {
+  return (
+    <button type="button" onClick={onTap} className="btn btn-secondary h-14 w-full shrink-0 text-[18px]" style={{ borderRadius: 24 }}>
+      {label}
+    </button>
   );
 }
 

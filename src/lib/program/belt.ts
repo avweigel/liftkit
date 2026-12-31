@@ -156,6 +156,49 @@ export function speedsRun(steps: BeltStep[], elapsedS: number, changes: PaceChan
 
 export const kmOf = (speeds: SpeedSegment[]) => Math.round(speeds.reduce((km, x) => km + (x.kmh * x.s) / 3600, 0) * 100) / 100;
 
+// ---------- keeping going ----------
+
+// the run with more of the same on the end: another walk and run for a
+// run/walk, more easy running for a straight one. longer than anyone needs,
+// it gets cut where the distance comes up
+const MORE_S = 5400;
+const isWalkStep = (st: BeltStep) => speedOf(st.label) != null && !isRunStep(st);
+export function withMore<T extends BeltStep>(steps: T[]): T[] {
+  const at = steps.findLastIndex(isRunStep);
+  const run = steps[at];
+  if (!run) return steps;
+  // only a run/walk goes on as one. the walks between sprints are rests
+  const [before, between] = [steps[at - 2], steps[at - 1]];
+  const walk = between && isWalkStep(between) && before && isRunStep(before) && before.level === run.level ? between : null;
+  const round = walk ? [walk, run] : [{ ...run, seconds: MORE_S }];
+  const out = [...steps];
+  for (let s = 0; s < MORE_S; s += round.reduce((n, st) => n + st.seconds, 0)) out.push(...round);
+  return out;
+}
+
+// when the distance comes up, in seconds from the start
+export function secondsTo(km: number, steps: BeltStep[], changes: PaceChange[]): number {
+  let left = km * 3600;
+  let t = 0;
+  for (const x of speedsRun(steps, steps.reduce((n, st) => n + st.seconds, 0), changes)) {
+    if (x.kmh * x.s >= left) return Math.ceil(t + left / x.kmh);
+    left -= x.kmh * x.s;
+    t += x.s;
+  }
+  return t;
+}
+
+export function cutAt<T extends BeltStep>(steps: T[], seconds: number): T[] {
+  const out: T[] = [];
+  let left = seconds;
+  for (const st of steps) {
+    if (left <= 0) break;
+    out.push(st.seconds > left ? { ...st, seconds: left } : st);
+    left -= st.seconds;
+  }
+  return out;
+}
+
 // back to back running, whatever the speeds, is one run. a few seconds on
 // the way to the right speed is a finger on the button, not a speed
 const SETTLE_S = 10;

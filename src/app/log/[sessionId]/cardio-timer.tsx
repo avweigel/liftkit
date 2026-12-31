@@ -172,6 +172,22 @@ export function CardioTimer({
   const stepRef = useRef(0);
   const [flashUntil, setFlashUntil] = useState(0);
 
+  // a run made longer keeps its place: the time done stays, only what's
+  // left grows
+  const [forTotal, setForTotal] = useState(totalMs);
+  if (forTotal !== totalMs) {
+    const more = totalMs - forTotal;
+    setForTotal(totalMs);
+    if (endAt != null) setEndAt(endAt + more);
+    setLeftMs(Math.max(0, leftMs + more));
+  }
+  const savedTotal = useRef(totalMs);
+  useEffect(() => {
+    if (savedTotal.current === totalMs) return;
+    savedTotal.current = totalMs;
+    if (endAt != null || (leftMs > 0 && leftMs < totalMs)) saveTimer(persistKey, { endAt, leftMs });
+  }, [totalMs, endAt, leftMs, persistKey]);
+
   const running = endAt != null;
   const remaining = running ? Math.max(0, endAt - now) : leftMs;
   const elapsed = totalMs - remaining;
