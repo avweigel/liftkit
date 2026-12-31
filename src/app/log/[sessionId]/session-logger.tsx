@@ -23,7 +23,7 @@ import {
   weightKind,
   type WeightKind,
 } from "@/lib/display/weight-steps";
-import { pairSides, type Side } from "@/lib/side";
+import { pairSides, splitSide, type Side } from "@/lib/side";
 import { logsEachSide, roundOf, sideOf, sideWord, slotLabel } from "@/lib/display/sides";
 import type { DayKind } from "@/lib/program/day-profile";
 import {
@@ -233,16 +233,16 @@ export function SessionLogger({
   // all mapped to one library entry) share the same sets in the logger,
   // so counting 3 × prescribed is misleading. take the max prescribed
   // per exercise_id instead, since that's how many unique sets you can log.
-  // one-sided moves get a row per side. a move already logged the old way
-  // today (one row for both sides) stays that way so its sets keep meaning.
+  // one-sided moves get a row per side. a move already logged today keeps
+  // the rows it started with, either way, so its sets keep meaning.
   const sided = useMemo(() => {
     const out = new Set<string>();
     for (const ex of exercises) {
-      if (!logsEachSide(ex.name, ex.prescribed_reps, parseSetCode(ex.notes).cleanNotes)) continue;
-      const combined = initialSets.some(
-        (st) => st.exercise_id === ex.exercise_id && !st.is_warmup && !st.side,
-      );
-      if (!combined) out.add(ex.exercise_id);
+      const logged = initialSets.filter((st) => st.exercise_id === ex.exercise_id && !st.is_warmup);
+      const each = logged.length
+        ? logged.every((st) => st.side) && !splitSide(ex.name).side
+        : logsEachSide(ex.name, ex.prescribed_reps, parseSetCode(ex.notes).cleanNotes);
+      if (each) out.add(ex.exercise_id);
     }
     return out;
   }, [exercises, initialSets]);
@@ -893,7 +893,7 @@ function useFold(exercise: Exercise, sets: SessionSet[], finished: boolean) {
     } catch {}
   }, [key]);
   const working = sets.filter((st) => !st.is_warmup).length;
-  const sided = logsEachSide(exercise.name, exercise.prescribed_reps, parseSetCode(exercise.notes).cleanNotes);
+  const sided = useContext(SidedContext).has(exercise.exercise_id);
   const planned = exercise.prescribed_sets * (sided ? 2 : 1);
   const done = planned > 0 && working >= planned;
   const folded = state === "auto" ? done && !finished : state === "folded";
@@ -1393,9 +1393,10 @@ function SetList({
 
   // last time was logged per side: same set number. last time had one row
   // for both sides: that round's row, since its reps were per side anyway.
+  // and the other way round, the left row stands for the round.
   const lastBySide = (exercise.last_session?.sets ?? []).some((s) => s.side);
   const lastForSet = (n: number): LastSessionSet | null => {
-    const want = sided && !lastBySide ? roundOf(n) : n;
+    const want = sided === lastBySide ? n : sided ? roundOf(n) : n * 2 - 1;
     return exercise.last_session?.sets.find((s) => s.set_number === want) ?? null;
   };
 
@@ -1414,7 +1415,7 @@ function SetList({
   const compareTo = (n: number, weight: number | null, reps: number | null): { was: string; change: string | null; moved: "weight" | "reps" | null } | null => {
     if (!plan && !heavy) return null;
     const side = sideFor(n);
-    const pool = side && lastBySide ? lastInOrder.filter((s) => s.side === side) : lastInOrder;
+    const pool = lastBySide ? lastInOrder.filter((s) => s.side === (side ?? "L")) : lastInOrder;
     const was = pool[(lead ? workingNumber(n) : roundFor(n)) - 1];
     if (!was) return null;
     const w = was.weight == null ? null : toShown(was.weight);

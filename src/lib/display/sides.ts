@@ -3,7 +3,7 @@ import { splitSide, type Side } from "@/lib/side";
 // moves that trade sides every rep (or every step) stay one row: stopping
 // to log a side mid-rep would get in the way
 const ALTERNATING =
-  /dead ?bug|bird ?dog|walking lunge|alternat|\balt\b|march|leg swing|skater|mountain climber|bicycle/i;
+  /dead ?bug|bird ?dog|walking lunge|alternat|\balt\b|march|leg swing|skater|mountain climber|bicycle|russian twist/i;
 const PER_SIDE_REPS = /\/\s*(side|arm|leg)\b|\b(per|each) (side|arm|leg)\b/i;
 const ONE_LIMB = /\b(single|one)[\s-]?(arm|leg)\b|\bleft then right\b|\bl then r\b/i;
 const TIMED = /^\s*\d+\s*(s|sec|secs|seconds|min)\b/i;
