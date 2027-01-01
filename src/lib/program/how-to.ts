@@ -89,6 +89,38 @@ const H: Record<string, HowTo> = {
     how: "Lie on your back with knees bent over your hips. Curl your pelvis off the floor, bringing your knees toward your chest, then lower slowly.",
     cues: ["Curl, don't swing", "Exhale as you lift", "Lower back comes down one vertebra at a time"],
   },
+  "open-book": {
+    how: "Lie on your side with your knees bent and stacked, arms straight out in front. Lift the top arm up and over to the floor behind you, follow it with your eyes, breathe out, and come back. All reps on one side, then roll over.",
+    cues: ["Knees stay together and down", "The turn comes from the ribs", "Long exhale at the open end"],
+  },
+  "one-arm-kettlebell-march": {
+    how: "Hold one kettlebell at your shoulder with the elbow tucked in. March on the spot, knees to hip height, slow. Switch hands halfway.",
+    cues: ["Don't lean away from the bell", "Ribs stacked over hips", "Wrist straight, the bell rests on your forearm"],
+  },
+  "star-side-plank": {
+    how: "Side plank on your forearm. Lift your top leg to hip height and reach the top arm to the ceiling. Hold, then do the other side.",
+    cues: ["Hips forward and high", "Top leg straight, toes facing front", "Bring the leg down to finish if your hips drop"],
+  },
+  "half-kneeling-dumbbell-lift": {
+    how: "Kneel on one knee, one dumbbell in both hands by the hip of the down knee. Lift it up and across to above the opposite shoulder, then lower it slowly.",
+    cues: ["Hips stay square to the front", "Ribs down at the top, no leaning back", "Exhale on the way up"],
+  },
+  "copenhagen-hold": {
+    how: "Side plank on your forearm with your top foot on a bench and the bottom leg free. Lift your hips into a straight line and hold, then do the other side.",
+    cues: ["Knee on the bench instead of the foot if your groin is tired", "Hips stacked, not rolled back", "Keep breathing"],
+  },
+  "lying-knee-wipers": {
+    how: "On your back, holding the bottom rung of the stall bars, knees over your hips. Lower both knees slowly to one side, stop before your shoulder lifts, bring them back, then the other side.",
+    cues: ["Both shoulders stay down", "Exhale as the knees come back up", "Ribs down, smaller range if your back arches"],
+  },
+  "kettlebell-windmill": {
+    how: "Bell locked out overhead in one hand, feet wide and turned away from it. Push your hips toward the bell side and slide the free hand down the other leg, eyes on the bell, then stand back up.",
+    cues: ["Hips go sideways, then the chest turns open", "The arm stays straight up the whole time", "Only as low as your ribs stay down"],
+  },
+  "hanging-tuck-and-kick": {
+    how: "Hang from the bar with your shoulders pulled down. Lift your knees to your chest, straighten your legs out in front, then lower them slowly.",
+    cues: ["No swing", "Exhale as the knees come up", "Bend the knees again if your belly domes"],
+  },
   "cable-crunch": {
     how: "Kneel facing a high cable with the rope by your head. Crunch your ribs toward your hips, rounding your back, then come up slowly.",
     cues: ["Hips stay still, the spine bends", "Exhale hard at the bottom", "Watch for doming down the middle"],

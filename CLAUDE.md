@@ -116,6 +116,7 @@ The Google Sheet must be shared as "Anyone with the link can view" for the fetch
 - Warmup sets excluded from PR calculations and default volume stats.
 - Plan notes carry codes the app reads (`src/lib/set-code.ts`). `[A1]` groups supersets, `Extra.` marks an optional row, `Steps:` drives a timer, `Start: 75/60 kg` is the first heavy and lighter weight.
 - `prescribed_reps` of "3, 4-5, 4-5, 4-5" means one heavy set, then lighter ones. Both climb on their own (`heavyPlan` in `src/lib/program/progression.ts`).
+- Core days come in pairs (Core A and Core A2). `plannedCoreDay` in `src/lib/program/effective.ts` picks which one a date gets.
 - Weights are stored in the profile's `units`. Progression works in kg, so convert first.
 
 ## Running

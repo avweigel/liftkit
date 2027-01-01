@@ -217,6 +217,8 @@ export function isHillWeek(iso: string): boolean {
   const week = planWeek(iso);
   return week >= 0 && week % 2 === 1;
 }
+// for anything that swaps between two versions week by week
+export const evenPlanWeek = (iso: string) => planWeek(iso) % 2 === 0;
 const LIGHT_WHY = "Lighter week on purpose, the first of a new block. This is when the last six weeks turn into fitness. You keep your step, and next week carries on from there.";
 const LIGHT_INTERVALS = { reps: 5, work: 60, rest: 90 };
 const LIGHT_INTERVAL_MINUTES = 20;

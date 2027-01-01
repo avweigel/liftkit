@@ -27,7 +27,7 @@ import { EveningMobility, type MobilityStatus } from "./evening-mobility";
 import { suggestedFlow } from "@/lib/program/mobility";
 import { defaultWarmup } from "@/lib/program/warmups";
 import { Horizon } from "@/components/horizon";
-import { CORE_BY_WEEKDAY, coreByLetter, resolveDay, type DayOverride } from "@/lib/program/effective";
+import { plannedCoreDay, resolveDay, type DayOverride } from "@/lib/program/effective";
 import { WeekRail, type RailDay } from "./week-rail";
 import { DayChange, DaySwaps, type SwapOptions } from "./day-swaps";
 import { DayOrderControl } from "./day-order-control";
@@ -1231,7 +1231,7 @@ async function loadCore(
   const doneThisWeek = new Set((weekRows ?? []).map((r) => r.plan_day_id as string));
   const chosenByHand = !!overrides.get(todayIso)?.core_day_id;
   const owed = [...Array.from({ length: 7 - weekday + 1 }, (_, i) => weekday + i), ...Array.from({ length: weekday - 1 }, (_, i) => i + 1)]
-    .map((d) => coreByLetter(days, CORE_BY_WEEKDAY[d]))
+    .map((d) => plannedCoreDay(days, addDays(mondayIso, d - 1), d))
     .filter((d): d is CoreDay => !!d && !doneThisWeek.has(d.id));
   const shifted = effective && !chosenByHand && doneThisWeek.has(effective.id) ? owed.find((d) => d.id !== effective.id) : undefined;
   const pick = shifted ?? effective ?? lastDay ?? days[0];
