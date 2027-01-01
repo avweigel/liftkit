@@ -4,7 +4,7 @@ import { PageHeader } from "@/components/page-header";
 import { RoutineScreen } from "@/components/routines/routine-screen";
 import { routineStatus, todayKind } from "@/lib/program/today-kind";
 import { localToday } from "@/lib/local-date";
-import { runToday } from "@/lib/program/today-kind";
+import { onFootToday } from "@/lib/program/today-kind";
 
 export default async function Page() {
   const supabase = await createClient();
@@ -12,10 +12,10 @@ export default async function Page() {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
-  const [{ kind, dayName }, status, ran] = await Promise.all([
+  const [{ kind, dayName }, status, foot] = await Promise.all([
     todayKind(supabase, user.id),
     routineStatus(supabase, user.id, "cooldown"),
-    runToday(supabase, user.id),
+    onFootToday(supabase, user.id),
   ]);
 
   return (
@@ -26,7 +26,7 @@ export default async function Page() {
         title="Cooldown"
         subtitle="The last thing in the morning, if there's time."
       />
-      <RoutineScreen routine="cooldown" kind={kind} dayKey={`day-${localToday().iso}`} status={status} runToday={ran} />
+      <RoutineScreen routine="cooldown" kind={kind} dayKey={`day-${localToday().iso}`} status={status} foot={foot} />
     </main>
   );
 }

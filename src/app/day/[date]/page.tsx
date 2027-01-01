@@ -16,7 +16,7 @@ import { DoThisToday } from "./do-this-today";
 import { classifyDay } from "@/lib/program/day-profile";
 import { isOptionalRow } from "@/lib/set-code";
 import { buildSession, isLightWeek, plannedMachine, SESSION_TITLES, plannedTitle } from "@/lib/program/running";
-import { preferredCooldown } from "@/lib/program/cooldowns";
+import { onFoot, preferredCooldown } from "@/lib/program/cooldowns";
 import { defaultWarmup } from "@/lib/program/warmups";
 import { suggestedFlow } from "@/lib/program/mobility";
 import { sessionOf } from "@/lib/running-data";
@@ -56,7 +56,7 @@ export default async function DayPage({ params }: Params) {
   const lift = eff.lift;
   const kind = lift ? classifyDay(lift.name, lift.plan_day_exercises.map((e) => e.exercise?.name ?? "")).kind : "other";
   const warm = defaultWarmup(kind).open;
-  const stretch = preferredCooldown(kind, !!eff.run && eff.run !== "walk");
+  const stretch = preferredCooldown(kind, onFoot([eff.run ?? undefined]));
   const runSession = eff.run ? buildSession(eff.run, plannedMachine(eff.run, runProfile.lastTest, date), runProfile, { longMinutes, measurement: "metric" }) : null;
   const ran = runOn(date);
   const liftDone = liftDoneOn(date);

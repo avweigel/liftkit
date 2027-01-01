@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
+import type { OnFoot } from "@/lib/program/cooldowns";
 import type { DayKind } from "@/lib/program/day-profile";
 import { markRoutine, unmarkRoutine } from "@/lib/actions/routines";
 
@@ -16,13 +17,13 @@ export function RoutineScreen({
   kind,
   dayKey,
   status,
-  runToday = false,
+  foot = null,
 }: {
   routine: "warmup" | "cooldown";
   kind: DayKind;
   dayKey: string;
   status: "done" | "skipped" | null;
-  runToday?: boolean;
+  foot?: OnFoot;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -63,7 +64,7 @@ export function RoutineScreen({
         <CooldownCard
           kind={kind}
           sessionId={dayKey}
-          runToday={runToday}
+          foot={foot}
           standalone
           onDone={(id) => save("done", id)}
           onSkip={() => save("skipped")}

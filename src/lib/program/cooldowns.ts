@@ -231,6 +231,16 @@ const PREFERRED: Record<DayKind, string> = {
 };
 
 export const RUN_DAY_COOLDOWN = "stretch-run-5";
+// the climbs work calves, glutes and hip flexors, so a hill walk gets the leg
+// stretch even after an upper body lift. there's time for the longer one
+const WALK_DAY_COOLDOWN = "stretch-lower-10";
+
+// what you did on your feet, or are about to. a run outranks a walk
+export type OnFoot = "run" | "walk" | null;
+export function onFoot(sessions: Array<string | null | undefined>): OnFoot {
+  const went = sessions.filter((s) => s !== undefined && s !== "none");
+  return went.some((s) => s !== "walk") ? "run" : went.length > 0 ? "walk" : null;
+}
 
 export function cooldownChoices(): CooldownItem[] {
   return ALL;
@@ -240,8 +250,8 @@ export function cooldownItem(id: string): CooldownItem | undefined {
   return ALL.find((c) => c.id === id);
 }
 
-export function preferredCooldown(kind: DayKind, runToday = false): CooldownItem {
-  return cooldownItem(runToday ? RUN_DAY_COOLDOWN : PREFERRED[kind]) ?? WALKS[0];
+export function preferredCooldown(kind: DayKind, foot: OnFoot = null): CooldownItem {
+  return cooldownItem(foot === "run" ? RUN_DAY_COOLDOWN : foot === "walk" ? WALK_DAY_COOLDOWN : PREFERRED[kind]) ?? WALKS[0];
 }
 
 export function cooldownSeconds(item: CooldownItem): number {

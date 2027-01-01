@@ -6,6 +6,7 @@ import {
   cooldownChoices,
   cooldownItem,
   preferredCooldown,
+  type OnFoot,
 } from "@/lib/program/cooldowns";
 import { CardioTimer } from "./cardio-timer";
 import { SwapPicker } from "./warmup-card";
@@ -17,7 +18,7 @@ type Saved = { pick?: string; state?: "done" | "skipped" };
 // done or skipped is remembered per session so a refresh keeps it.
 // v3: the stretches got shorter and lost the wrist pieces, so old picks
 // don't carry. a run day keeps its own pick, since it's a different stretch
-const prefKey = (kind: DayKind, runToday: boolean) => `liftkit.cooldown.pref.v3.${runToday ? "run" : kind}`;
+const prefKey = (kind: DayKind, foot: OnFoot) => `liftkit.cooldown.pref.v3.${foot ?? kind}`;
 const stateKey = (sessionId: string) => `liftkit.cooldown.state.${sessionId}`;
 
 function read(key: string): string | null {
@@ -39,21 +40,21 @@ export default function CooldownCard({
   kind,
   sessionId,
   standalone = false,
-  runToday = false,
+  foot = null,
   onDone,
   onSkip,
 }: {
   kind: DayKind;
   sessionId: string;
   standalone?: boolean;
-  // a run this morning means the short stretch, whatever the lift was
-  runToday?: boolean;
+  // a run or a walk this morning decides the stretch, whatever the lift was
+  foot?: OnFoot;
   onDone?: (stretchId: string) => void;
   onSkip?: () => void;
 }) {
-  const preferred = preferredCooldown(kind, runToday);
+  const preferred = preferredCooldown(kind, foot);
   const [pickId, setPickId] = useState(() => {
-    const saved = read(prefKey(kind, runToday));
+    const saved = read(prefKey(kind, foot));
     return saved && cooldownItem(saved) ? saved : preferred.id;
   });
   const [state, setState] = useState<Saved["state"] | null>(() => {
@@ -68,7 +69,7 @@ export default function CooldownCard({
 
   const pick = (id: string) => {
     setPickId(id);
-    write(prefKey(kind, runToday), id === preferred.id ? null : id);
+    write(prefKey(kind, foot), id === preferred.id ? null : id);
     setSwapping(false);
   };
 

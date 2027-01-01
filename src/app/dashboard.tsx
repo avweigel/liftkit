@@ -5,7 +5,7 @@ import { isOptionalRow, parseSetCode } from "@/lib/set-code";
 import { RunHeart } from "./run-heart";
 import { RunSpeeds } from "./run-speeds";
 import { formatRxReps, formatSetsReps, heavyShape } from "@/lib/display/reps";
-import { cooldownItem, preferredCooldown } from "@/lib/program/cooldowns";
+import { cooldownItem, onFoot, preferredCooldown } from "@/lib/program/cooldowns";
 import { StartDayButton, StartOtherDayButton } from "./dashboard-start-button";
 import { TonightCardio } from "./tonight-cardio";
 import { normalizeOrder, type DayBlock } from "@/lib/program/day-order";
@@ -235,13 +235,12 @@ export async function Dashboard({ userId }: Props) {
   // "no run today" was chosen by hand: nothing missed gets offered either
   const runOff = overrides.get(local.iso)?.run === "none";
   const runToday = runPlanned || cardioTonight.length > 0;
-  // a walk after the lift still gets the lift day's longer stretch
-  const ranOrWillRun = (runPlanned && effToday.run !== "walk") || cardioTonight.some((c) => c.session !== "walk");
+  const foot = onFoot([effToday.run ?? undefined, ...cardioTonight.map((c) => c.session)]);
   const gymDay = liftingDay || runPlanned;
   const dayKind = todayProfile?.kind ?? "other";
   // once it's done, the one you did, which isn't always the one suggested
   const stretchDone = routineRows?.find((r) => r.kind === "cooldown" && r.status === "done")?.details?.flow;
-  const cooldownPick = gymDay ? ((stretchDone ? cooldownItem(stretchDone) : undefined) ?? preferredCooldown(dayKind, ranOrWillRun)) : null;
+  const cooldownPick = gymDay ? ((stretchDone ? cooldownItem(stretchDone) : undefined) ?? preferredCooldown(dayKind, foot)) : null;
   const warmupPick = defaultWarmup(dayKind).open;
 
   // the day line: the first step not done after the last one you did is

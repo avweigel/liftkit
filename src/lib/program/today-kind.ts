@@ -2,6 +2,7 @@ import type { createClient } from "@/lib/supabase/server";
 import { classifyDay, type DayKind } from "@/lib/program/day-profile";
 import { localToday } from "@/lib/local-date";
 import { PLANNED_RUN } from "@/lib/program/running";
+import { onFoot, type OnFoot } from "@/lib/program/cooldowns";
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 
@@ -67,17 +68,13 @@ export async function routineStatus(
   return (data?.status as "done" | "skipped" | undefined) ?? null;
 }
 
-// a run this morning, planned or already logged: the cooldown is the
-// short one either way. a walk isn't a run: it keeps the lift's stretch
-export async function runToday(supabase: Supabase, userId: string): Promise<boolean> {
+// what today holds on foot, planned or already logged: it decides the stretch
+export async function onFootToday(supabase: Supabase, userId: string): Promise<OnFoot> {
   const { iso, weekday } = localToday();
-  const { data: ov } = await supabase.from("day_overrides").select("run").eq("user_id", userId).eq("on_date", iso).maybeSingle();
-  const planned = ov?.run ?? PLANNED_RUN[weekday];
-  if (planned && planned !== "none" && planned !== "walk") return true;
-  const { data } = await supabase
-    .from("cardio_logs")
-    .select("session")
-    .eq("user_id", userId)
-    .eq("logged_on", iso);
-  return (data ?? []).some((r) => r.session !== "walk");
+  const [{ data: ov }, { data: logs }] = await Promise.all([
+    supabase.from("day_overrides").select("run").eq("user_id", userId).eq("on_date", iso).maybeSingle(),
+    supabase.from("cardio_logs").select("session").eq("user_id", userId).eq("logged_on", iso),
+  ]);
+  const planned = (ov?.run as string | null | undefined) ?? PLANNED_RUN[weekday] ?? undefined;
+  return onFoot([planned, ...(logs ?? []).map((r) => r.session as string | null)]);
 }
