@@ -20,17 +20,26 @@ export function unlockAudio(existing: AudioContext | null): AudioContext | null 
   }
 }
 
+// a quick step up in pitch: same position, a bit more
+export function chimeDeeper(ctx: AudioContext | null) {
+  play(ctx, [520, 780], 0.18, [60, 60, 60]);
+}
+
 export function chime(ctx: AudioContext | null, beeps = 2) {
+  play(ctx, Array.from({ length: beeps }, () => 880), 0.35, beeps > 1 ? [200, 100, 200] : [150]);
+}
+
+function play(ctx: AudioContext | null, tones: number[], gap: number, buzz: number[]) {
   try {
-    navigator.vibrate?.(beeps > 1 ? [200, 100, 200] : [150]);
+    navigator.vibrate?.(buzz);
   } catch {}
   if (!ctx) return;
   try {
-    for (let i = 0; i < beeps; i++) {
+    for (let i = 0; i < tones.length; i++) {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      osc.frequency.value = 880;
-      const t = ctx.currentTime + i * 0.35;
+      osc.frequency.value = tones[i];
+      const t = ctx.currentTime + i * gap;
       gain.gain.setValueAtTime(0.0001, t);
       gain.gain.exponentialRampToValueAtTime(0.3, t + 0.02);
       gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);

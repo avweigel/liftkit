@@ -14,12 +14,11 @@ const sides = (name: string, seconds: number, deeper: string, sub?: string): Coo
   { label: `${name}, left`, seconds, sub, deeper },
   { label: `${name}, right`, seconds, deeper },
 ];
-// kneeling with a foot up behind you takes a moment to get into, and again
-// to switch
+// kneeling with a foot up behind you takes a moment to get into
 const couch = (seconds: number, sub: string, at = "Back foot on the bottom rung"): CooldownStep[] =>
   sides("Couch stretch", seconds, "Squeeze the glute and bring your hips forward and your chest up", sub).map((st, i) => ({
     ...st,
-    setup: i === 0 ? `Kneel down. ${at}` : "Switch knees",
+    setup: i === 0 ? `Kneel down. ${at}` : undefined,
   }));
 const PIGEON = "Breathe out and let your chest and hips sink";
 const TWIST = "Sit tall, breathe out, turn a little further";
@@ -201,7 +200,19 @@ const OTHER: CooldownItem[] = [
   },
 ];
 
-const ALL = [...STRETCHES, ...WALKS, ...OTHER];
+// a moment to get into each new stretch. switching sides is quick, so the
+// second side starts right away
+const stretchName = (st: CooldownStep) => st.label.replace(/, (left|right)$/, "");
+const withSetups = (item: CooldownItem): CooldownItem => ({
+  ...item,
+  steps: item.steps.map((st, i) => {
+    const prev = item.steps[i - 1];
+    const same = !prev || stretchName(prev) === stretchName(st) || prev.where !== st.where;
+    return same || st.setup || st.level != null ? st : { ...st, setup: `${stretchName(st)} next` };
+  }),
+});
+
+const ALL = [...STRETCHES, ...WALKS, ...OTHER].map(withSetups);
 
 // the stretch matches what the morning loaded. a day with a run gets the
 // short one whatever the lift was (the caller decides that, see

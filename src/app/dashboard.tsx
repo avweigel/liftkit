@@ -5,7 +5,7 @@ import { isOptionalRow, parseSetCode } from "@/lib/set-code";
 import { RunHeart } from "./run-heart";
 import { RunSpeeds } from "./run-speeds";
 import { formatRxReps, formatSetsReps, heavyShape } from "@/lib/display/reps";
-import { preferredCooldown } from "@/lib/program/cooldowns";
+import { cooldownItem, preferredCooldown } from "@/lib/program/cooldowns";
 import { StartDayButton, StartOtherDayButton } from "./dashboard-start-button";
 import { TonightCardio } from "./tonight-cardio";
 import { normalizeOrder, type DayBlock } from "@/lib/program/day-order";
@@ -239,7 +239,9 @@ export async function Dashboard({ userId }: Props) {
   const ranOrWillRun = (runPlanned && effToday.run !== "walk") || cardioTonight.some((c) => c.session !== "walk");
   const gymDay = liftingDay || runPlanned;
   const dayKind = todayProfile?.kind ?? "other";
-  const cooldownPick = gymDay ? preferredCooldown(dayKind, ranOrWillRun) : null;
+  // once it's done, the one you did, which isn't always the one suggested
+  const stretchDone = routineRows?.find((r) => r.kind === "cooldown" && r.status === "done")?.details?.flow;
+  const cooldownPick = gymDay ? ((stretchDone ? cooldownItem(stretchDone) : undefined) ?? preferredCooldown(dayKind, ranOrWillRun)) : null;
   const warmupPick = defaultWarmup(dayKind).open;
 
   // the day line: the first step not done after the last one you did is

@@ -48,7 +48,7 @@ export default function CooldownCard({
   standalone?: boolean;
   // a run this morning means the short stretch, whatever the lift was
   runToday?: boolean;
-  onDone?: () => void;
+  onDone?: (stretchId: string) => void;
   onSkip?: () => void;
 }) {
   const preferred = preferredCooldown(kind, runToday);
@@ -75,7 +75,7 @@ export default function CooldownCard({
   const mark = (next: Saved["state"] | null) => {
     setState(next);
     write(stateKey(sessionId), next ?? null);
-    if (next === "done") onDone?.();
+    if (next === "done") onDone?.(item.id);
     if (next === "skipped") onSkip?.();
   };
 

@@ -56,7 +56,7 @@ export default async function DayPage({ params }: Params) {
   const lift = eff.lift;
   const kind = lift ? classifyDay(lift.name, lift.plan_day_exercises.map((e) => e.exercise?.name ?? "")).kind : "other";
   const warm = defaultWarmup(kind).open;
-  const stretch = preferredCooldown(kind, !!eff.run);
+  const stretch = preferredCooldown(kind, !!eff.run && eff.run !== "walk");
   const runSession = eff.run ? buildSession(eff.run, plannedMachine(eff.run, runProfile.lastTest, date), runProfile, { longMinutes, measurement: "metric" }) : null;
   const ran = runOn(date);
   const liftDone = liftDoneOn(date);

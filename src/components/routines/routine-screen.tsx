@@ -28,11 +28,11 @@ export function RoutineScreen({
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
-  const save = (next: "done" | "skipped" | null) => {
+  const save = (next: "done" | "skipped" | null, flow?: string) => {
     setError(null);
     startTransition(async () => {
       try {
-        if (next) await markRoutine({ kind: routine, status: next });
+        if (next) await markRoutine({ kind: routine, status: next, details: flow ? { flow } : {} });
         else await unmarkRoutine(routine);
         if (next) router.push("/");
         else router.refresh();
@@ -65,7 +65,7 @@ export function RoutineScreen({
           sessionId={dayKey}
           runToday={runToday}
           standalone
-          onDone={() => save("done")}
+          onDone={(id) => save("done", id)}
           onSkip={() => save("skipped")}
         />
       )}

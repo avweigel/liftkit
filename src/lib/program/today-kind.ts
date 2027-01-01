@@ -68,17 +68,16 @@ export async function routineStatus(
 }
 
 // a run this morning, planned or already logged: the cooldown is the
-// short one either way
+// short one either way. a walk isn't a run: it keeps the lift's stretch
 export async function runToday(supabase: Supabase, userId: string): Promise<boolean> {
   const { iso, weekday } = localToday();
   const { data: ov } = await supabase.from("day_overrides").select("run").eq("user_id", userId).eq("on_date", iso).maybeSingle();
-  const planned = ov?.run == null ? PLANNED_RUN[weekday] : ov.run !== "none";
-  if (planned) return true;
+  const planned = ov?.run ?? PLANNED_RUN[weekday];
+  if (planned && planned !== "none" && planned !== "walk") return true;
   const { data } = await supabase
     .from("cardio_logs")
-    .select("id")
+    .select("session")
     .eq("user_id", userId)
-    .eq("logged_on", iso)
-    .limit(1);
-  return (data?.length ?? 0) > 0;
+    .eq("logged_on", iso);
+  return (data ?? []).some((r) => r.session !== "walk");
 }

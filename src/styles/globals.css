@@ -304,6 +304,21 @@ select {
   animation: timer-flash 0.8s ease-in-out infinite;
 }
 
+/* the last push of a stretch: a steady color of its own for as long as it
+   lasts, where a new stretch pulses */
+.timer-push {
+  background: var(--evening);
+  color: var(--background);
+  --foreground: var(--background);
+  --accent: var(--background);
+  --accent-contrast: var(--evening);
+  --muted: color-mix(in oklab, var(--background) 78%, var(--evening));
+  --faint: color-mix(in oklab, var(--background) 60%, var(--evening));
+  --border: color-mix(in oklab, var(--background) 25%, var(--evening));
+  --accent-soft: color-mix(in oklab, var(--background) 18%, var(--evening));
+  --surface-2: var(--accent-soft);
+}
+
 /* the last three seconds of a step: a small heartbeat on the number */
 @keyframes timer-final {
   0%, 100% { transform: scale(1); }

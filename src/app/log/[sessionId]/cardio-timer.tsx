@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { chime, keepAwake, unlockAudio } from "@/lib/display/chime";
+import { chime, chimeDeeper, keepAwake, unlockAudio } from "@/lib/display/chime";
 import { useLocalizeDistance } from "@/lib/display/units";
 import { RunScreen, type RunControls } from "../../cardio/run-screen";
 
@@ -254,13 +254,18 @@ export function CardioTimer({
     if (stepIndex !== stepRef.current) {
       for (let i = stepRef.current; i < stepIndex; i++) stepEndRef.current?.(i);
       stepRef.current = stepIndex;
+      // the same stretch, just more of it: its own sound and color
+      if (steps[stepIndex]?.push) {
+        chimeDeeper(audioRef.current);
+        return;
+      }
       chime(audioRef.current, 1);
       // a few seconds of colour you can't miss from the corner of your eye
       const until = Date.now() + 5000;
       const id = setTimeout(() => setFlashUntil(until), 0);
       return () => clearTimeout(id);
     }
-  }, [running, stepIndex]);
+  }, [running, stepIndex, steps]);
 
   useEffect(() => {
     return () => {
@@ -404,7 +409,8 @@ export function CardioTimer({
   const started = running || leftMs < totalMs;
   const current = steps[stepIndex];
   const next = steps[stepIndex + 1];
-  const flashing = running && now < flashUntil;
+  const pushing = started && !doneAll && !!current?.push;
+  const flashing = running && !pushing && now < flashUntil;
   const stepMs = (current?.seconds ?? totalSeconds) * 1000;
   const longCue = (current?.sub?.length ?? 0) > 56;
   const stepFraction = steps.length === 0 ? remaining / totalMs : started ? stepEndsIn / stepMs : 1;
@@ -449,7 +455,9 @@ export function CardioTimer({
       className={`space-y-3 rounded-xl p-3 transition-colors duration-200 ${
         flashing
           ? "timer-flash bg-(--accent) text-(--accent-contrast) [&_.label]:text-current [&_.label]:opacity-75"
-          : "bg-(--surface-2)"
+          : pushing
+            ? "timer-push"
+            : "bg-(--surface-2)"
       }`}
     >
       {flashing && current && incline && (
