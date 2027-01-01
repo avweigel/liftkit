@@ -10,10 +10,23 @@ export type CooldownItem = WarmupItem & {
 const min = (m: number) => Math.round(m * 60);
 const hill = (levels: number[], minutes: number): CooldownStep[] =>
   levels.map((l) => ({ label: `${l}%`, seconds: min(minutes), level: l }));
-const sides = (name: string, seconds: number, sub?: string): CooldownStep[] => [
-  { label: `${name}, left`, seconds, sub },
-  { label: `${name}, right`, seconds },
+const sides = (name: string, seconds: number, deeper: string, sub?: string): CooldownStep[] => [
+  { label: `${name}, left`, seconds, sub, deeper },
+  { label: `${name}, right`, seconds, deeper },
 ];
+// kneeling with a foot up behind you takes a moment to get into, and again
+// to switch
+const couch = (seconds: number, sub: string, at = "Back foot on the bottom rung"): CooldownStep[] =>
+  sides("Couch stretch", seconds, "Squeeze the glute and bring your hips forward and your chest up", sub).map((st, i) => ({
+    ...st,
+    setup: i === 0 ? `Kneel down. ${at}` : "Switch knees",
+  }));
+const PIGEON = "Breathe out and let your chest and hips sink";
+const TWIST = "Sit tall, breathe out, turn a little further";
+const THREAD = "Reach the arm further through as you breathe out";
+const LAT = "Sit your hips further back, ribs down";
+// where she ends: folded over straight legs
+const pike = (seconds: number): CooldownStep => ({ label: "Seated pike", seconds, sub: "Legs straight, fold from the hips, long exhales", deeper: "Reach past your feet and pull your chest toward your shins" });
 const at = (where: string, steps: CooldownStep[]): CooldownStep[] => steps.map((st) => ({ ...st, where }));
 
 // every walk keeps the job of a cooldown: climb to a moderate effort you
@@ -88,14 +101,14 @@ const STRETCHES: CooldownItem[] = [
     bring: "Mat",
     steps: [
       ...at("Stall bars", [
-        ...sides("Hamstring on the bars", 45, "Heel on a rung, hips square, fold"),
-        ...sides("Couch stretch at the bars", 60, "Back foot on the bottom rung, knee on the mat, ribs down, glute squeezed"),
+        ...sides("Hamstring on the bars", 45, "Chest toward your shin, toes pulled back", "Heel on a rung, hips square, fold"),
+        ...couch(60, "Knee on the mat, ribs down, glute squeezed"),
       ]),
       ...at("Mat", [
-        ...sides("Pigeon", 60),
-        { label: "Straddle, chest forward", seconds: 60 },
-        ...sides("Seated twist", 30),
-        { label: "90/90 breathing", seconds: 45, sub: "On your back, long exhales" },
+        ...sides("Pigeon", 60, PIGEON),
+        { label: "Straddle, chest forward", seconds: 60, deeper: "Walk your hands further out, belly toward the floor" },
+        ...sides("Seated twist", 30, TWIST),
+        pike(45),
       ]),
     ],
   },
@@ -108,15 +121,15 @@ const STRETCHES: CooldownItem[] = [
     bring: "Mat",
     steps: [
       ...at("Stall bars", [
-        ...sides("Lat stretch on the bars", 45, "Grip high, hips back, chest through"),
-        { label: "Pec opener on the bars", seconds: 60, sub: "Face away, hands on a bar above the shoulders, step forward" },
-        ...sides("Overhead tricep stretch", 30, "Standing, elbow by the ear"),
+        ...sides("Lat stretch on the bars", 45, LAT, "Grip high, hips back, chest through"),
+        { label: "Pec opener on the bars", seconds: 60, sub: "Face away, hands on a bar above the shoulders, step forward", deeper: "Half a step further forward, ribs down" },
+        ...sides("Overhead tricep stretch", 30, "Draw the elbow further back, ribs down", "Standing, elbow by the ear"),
       ]),
       ...at("Mat", [
-        ...sides("Thoracic rotation on all fours", 40),
-        { label: "Puppy pose", seconds: 60, sub: "Forearms down if the wrist complains" },
-        ...sides("Thread the needle", 40),
-        { label: "90/90 breathing", seconds: 45, sub: "On your back, long exhales" },
+        ...sides("Thoracic rotation on all fours", 40, "Hold at the top and turn your chest further open"),
+        { label: "Puppy pose", seconds: 60, sub: "Forearms down if the wrist complains", deeper: "Melt your chest toward the floor, hips high" },
+        ...sides("Thread the needle", 40, THREAD),
+        pike(45),
       ]),
     ],
   },
@@ -124,15 +137,15 @@ const STRETCHES: CooldownItem[] = [
     id: "stretch-run-5",
     name: "After the run, 5 min",
     dose: "5 min",
-    detail: "Calves and hip flexors at the bars, pigeon on the mat. The short one, because the run ate the time.",
-    tags: "stretch mobility run calves hips flexibility short",
+    detail: "Hamstrings and hip flexors at the bars, then pigeon and a pike on the mat. The short one, because the run ate the time.",
+    tags: "stretch mobility run hamstrings hips flexibility short",
     bring: "Mat",
     steps: [
       ...at("Stall bars", [
-        ...sides("Calf on the bottom rung", 30, "Ball of the foot on the rung, heel dropped, knee straight then bent"),
-        ...sides("Couch stretch at the bars", 45, "Back foot on the bottom rung, knee on the mat, ribs down"),
+        ...sides("Hamstring on the bars", 30, "Chest toward your shin, toes pulled back", "Heel on a rung, toes pulled back so the calf gets it too"),
+        ...couch(45, "Knee on the mat, ribs down"),
       ]),
-      ...at("Mat", [...sides("Pigeon", 45), { label: "90/90 breathing", seconds: 30, sub: "Long exhales" }]),
+      ...at("Mat", [...sides("Pigeon", 45, PIGEON), pike(45)]),
     ],
   },
 ];
@@ -149,16 +162,15 @@ const OTHER: CooldownItem[] = [
   {
     id: "stretch-lower",
     name: "Lower body stretch",
-    dose: "7 min",
+    dose: "6 min",
     detail: "Hips, quads and hamstrings. Breathe slowly, ribs down.",
     tags: "stretch mobility legs hips",
     steps: [
-      ...sides("Pigeon", 45),
-      ...sides("Couch stretch", 45),
-      { label: "Seated forward fold", seconds: 60 },
-      { label: "90/90 breathing", seconds: 60 },
-      { label: "Child's pose, side reach", seconds: 60 },
-      ...sides("Supine twist", 30),
+      ...sides("Pigeon", 45, PIGEON),
+      ...couch(45, "Ribs down, glute squeezed", "Back foot up behind you"),
+      { label: "Child's pose, side reach", seconds: 60, deeper: "Walk your hands further over, hips stay back" },
+      ...sides("Supine twist", 30, "Breathe out and let the knees get heavier"),
+      pike(60),
     ],
   },
   {
@@ -168,10 +180,10 @@ const OTHER: CooldownItem[] = [
     detail: "Chest, lats and upper back. Use the doorway and a rack.",
     tags: "stretch mobility shoulders chest back",
     steps: [
-      ...sides("Doorway chest stretch", 45),
-      ...sides("Lat stretch on the rack", 45),
-      ...sides("Thread the needle", 30),
-      { label: "Child's pose", seconds: 60 },
+      ...sides("Doorway chest stretch", 45, "Turn your chest further away from the arm"),
+      ...sides("Lat stretch on the rack", 45, LAT),
+      ...sides("Thread the needle", 30, THREAD),
+      pike(60),
     ],
   },
   {
@@ -182,9 +194,9 @@ const OTHER: CooldownItem[] = [
     tags: "stretch mobility sun salutation yoga",
     steps: [
       { label: "Slow sun salutations", seconds: 90 },
-      ...sides("Lizard with reach", 45),
-      ...sides("Pigeon", 30),
-      { label: "Child's pose", seconds: 60 },
+      ...sides("Lizard with reach", 45, "Hips lower, reach higher"),
+      ...sides("Pigeon", 30, PIGEON),
+      pike(60),
     ],
   },
 ];

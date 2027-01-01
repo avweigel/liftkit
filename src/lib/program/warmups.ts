@@ -20,21 +20,34 @@ export type WarmupItem = {
   bring?: string;
 };
 
-export type Step = { label: string; seconds: number; sub?: string; where?: string; level?: number };
+// setup: a few seconds to get down or switch before it starts.
+// deeper: what to do with the last seconds of a stretch, taken out of its
+// own time. push marks that piece once the timer has split it off
+export type Step = { label: string; seconds: number; sub?: string; where?: string; level?: number; setup?: string; deeper?: string; push?: boolean };
 
 // a few seconds to get into position wherever the next piece happens
 // somewhere else. left to right doesn't count, so the list stays honest
 // about its length and the timer only pauses when you actually move.
 export const TRANSITION_SECONDS = 7;
 
+const PUSH_SECONDS = 10;
+const LONG_PUSH_SECONDS = 15;
+const LONG_HOLD_SECONDS = 45;
+
 export function withTransitions(steps: Step[]): Step[] {
   const out: Step[] = [];
   steps.forEach((st, i) => {
     const prev = steps[i - 1];
-    if (prev && st.where && prev.where && st.where !== prev.where) {
-      out.push({ label: "Get set", sub: `Move to the ${st.where.toLowerCase()}`, seconds: TRANSITION_SECONDS, where: st.where });
+    const moved = !!prev && !!st.where && !!prev.where && st.where !== prev.where;
+    if (moved || st.setup) {
+      out.push({ label: "Get set", sub: st.setup ?? `Move to the ${st.where!.toLowerCase()}`, seconds: TRANSITION_SECONDS, where: st.where });
     }
-    out.push(st);
+    if (!st.deeper) {
+      out.push(st);
+      return;
+    }
+    const last = st.seconds >= LONG_HOLD_SECONDS ? LONG_PUSH_SECONDS : PUSH_SECONDS;
+    out.push({ ...st, seconds: st.seconds - last }, { label: "Go deeper", sub: st.deeper, seconds: last, where: st.where, push: true });
   });
   return out;
 }

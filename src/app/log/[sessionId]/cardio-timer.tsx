@@ -6,7 +6,10 @@ import { useLocalizeDistance } from "@/lib/display/units";
 import { RunScreen, type RunControls } from "../../cardio/run-screen";
 
 // level is the treadmill incline. stretch steps have none and show by name.
-export type CardioStep = { label: string; seconds: number; level?: number; sub?: string };
+// push is the end of the step before it, so lists show the two as one.
+export type CardioStep = { label: string; seconds: number; level?: number; sub?: string; push?: boolean };
+const listed = (st: CardioStep) => st.label !== "Get set" && !st.push;
+const wholeSeconds = (steps: CardioStep[], i: number) => steps[i].seconds + (steps[i + 1]?.push ? steps[i + 1].seconds : 0);
 
 // "20 min" in the reps, and optionally "Incline 3, 5, 7 (2 min each)" in
 // the notes, turn a cardio exercise into a timer that calls out each change
@@ -535,9 +538,9 @@ export function CardioTimer({
         <ol className="space-y-0.5">
           {steps
             .map((st, i) => ({ st, i }))
-            .filter(({ st }) => st.label !== "Get set")
+            .filter(({ st }) => listed(st))
             .map(({ st, i }) => {
-              const state = !started ? "later" : doneAll || i < stepIndex ? "done" : i === stepIndex ? "now" : "later";
+              const state = !started ? "later" : !doneAll && i === (current?.push ? stepIndex - 1 : stepIndex) ? "now" : doneAll || i < stepIndex ? "done" : "later";
               return (
                 <li key={i}>
                   <button
@@ -548,7 +551,7 @@ export function CardioTimer({
                     }`}
                   >
                     <span className="min-w-0 flex-1 truncate">{localize(st.label)}</span>
-                    <span className="num shrink-0 text-[13px]">{fmtShort(st.seconds)}</span>
+                    <span className="num shrink-0 text-[13px]">{fmtShort(wholeSeconds(steps, i))}</span>
                   </button>
                 </li>
               );
@@ -633,7 +636,9 @@ function OwnPace({
   onUseTimer: () => void;
 }) {
   const localize = useLocalizeDistance();
-  const list = steps.map((st, index) => ({ st, index })).filter((x) => x.st.label !== "Get set");
+  const list = steps
+    .map((st, index) => ({ st: { ...st, seconds: wholeSeconds(steps, index), sub: steps[index + 1]?.push ? [st.sub, `Finish deeper: ${steps[index + 1].sub?.toLowerCase()}`].filter(Boolean).join(". ") : st.sub }, index }))
+    .filter((x) => listed(x.st));
   const key = persistKey ? `${persistKey}.own` : undefined;
   const [pos, setPos] = useState(0);
   const [done, setDone] = useState(false);
