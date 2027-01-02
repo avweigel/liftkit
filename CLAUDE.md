@@ -125,7 +125,7 @@ The Google Sheet must be shared as "Anyone with the link can view" for the fetch
 - `src/lib/program/belt.ts` works out what the treadmill really did: the plan plus every speed, walk and incline change. Distance and saved speeds both come from it.
 - `src/app/cardio/run-screen.tsx` is the full-screen view during a run. Check it at 393 x 660, nothing may overlap or scroll.
 - "Keep going to 6 km" adds rounds until the distance comes up (`withMore`, `secondsTo`, `cutAt` in `belt.ts`). The length follows the speed. Not offered on the repeat test.
-- A run in progress (clock, changes, quick finish, distance goal) lives in `localStorage` so a reload doesn't lose it. The finished run goes to `cardio_logs`.
+- A run in progress (clock, changes, 3 min push, distance goal) lives in `localStorage` so a reload doesn't lose it. The finished run goes to `cardio_logs`.
 
 ## Writing style (READMEs, docs, UI copy, commit messages)
 

@@ -94,7 +94,7 @@ export function CardioRun({
       window.localStorage.setItem(offsetKey, JSON.stringify(list));
     } catch {}
   };
-  // the quick finish is a choice for the day. it stays open through the
+  // the 3 min push is a choice for the day. it stays open through the
   // first notch of the last run, because that's when you know what your legs
   // have left. after that, switching would jump the belt several notches
   const finishKey = `${dayKey(session.id, session.machine, day)}.finish`;
@@ -240,7 +240,7 @@ export function CardioRun({
           }
         : null,
     walking: !isHill && walking,
-    toggle: canChooseFinish ? { label: `Quick finish, ${finishLine}`, on: quick, onChange: chooseQuick } : null,
+    toggle: canChooseFinish ? { label: `3 min push, ${finishLine}`, on: quick, onChange: chooseQuick } : null,
     more: hasRunSteps && session.machine !== "test" ? { label: `Keep going to ${nextWhole} ${metric ? "km" : "mi"}`, now: inLastRun, onTap: () => keepGoing(nextWhole * unitKm) } : null,
     // from a walk this is Run: back to the programmed speed. in a planned
     // walk that means the next run's speed, a little ahead of time
@@ -286,7 +286,7 @@ export function CardioRun({
       {session.finish && (
         <label className="flex min-h-14 cursor-pointer items-center justify-between gap-4 rounded-xl bg-(--surface-2) px-4 py-3">
           <span>
-            <span className="block font-semibold">Quick finish</span>
+            <span className="block font-semibold">3 min push at the end</span>
             <span className="block text-[14px] text-(--muted)">The last run goes {finishLine}, a notch every 30 s. Only if your legs feel good. You can switch it on or off while you run.</span>
           </span>
           <input type="checkbox" checked={quick} disabled={!canChooseFinish} onChange={(e) => chooseQuick(e.target.checked)} className="h-6 w-6 shrink-0 accent-(--accent)" />

@@ -695,7 +695,7 @@ export function buildSession(
       if (i < rounds - 1) steps.push(walkStep(1));
     }
     const total = rungMinutes({ run, rounds });
-    // only the sunday run gets a quick finish. the long run's heart rate
+    // only the sunday run gets a push at the end. the long run's heart rate
     // decides the easy pace, and the test has to be the same every time
     const FINISH_S = 30;
     const pieces = (run * 60) / FINISH_S;
@@ -705,7 +705,7 @@ export function buildSession(
             ...steps.slice(0, -1),
             ...Array.from({ length: pieces }, (_, i): Step => ({
               label: `${r1(ramp(rounds - 1) + 0.1 * (i + 1))} km/h`,
-              sub: `Quick finish, ${i + 1} of ${pieces}`,
+              sub: `3 min push, ${i + 1} of ${pieces}`,
               seconds: FINISH_S,
               level: 6,
             })),
