@@ -1,5 +1,5 @@
 import type { DayKind } from "./day-profile";
-import type { Step, WarmupItem } from "./warmups";
+import { withTransitions, type Step, type WarmupItem } from "./warmups";
 
 export type CooldownStep = Step;
 
@@ -36,7 +36,6 @@ const WALKS: CooldownItem[] = [
   {
     id: "walk-hill",
     name: "Incline walk: the hill",
-    dose: "20 min",
     detail: "Climb 2% every 2 minutes to 12%, then come back down. Even effort up, a long easy descent.",
     tags: "treadmill cardio pyramid",
     steps: hill([3, 5, 7, 9, 11, 12, 10, 8, 6, 4], 2),
@@ -44,7 +43,6 @@ const WALKS: CooldownItem[] = [
   {
     id: "walk-rolling",
     name: "Incline walk: rolling hills",
-    dose: "20 min",
     detail: "Short climbs to 9% with flatter recoveries. The peaks are too short to spike you, so effort stays steady and it never gets dull.",
     tags: "treadmill cardio intervals",
     steps: [
@@ -59,7 +57,6 @@ const WALKS: CooldownItem[] = [
   {
     id: "walk-steady",
     name: "Incline walk: steady steps",
-    dose: "15 min",
     detail: "Three minute blocks, so few changes. Good with a podcast.",
     tags: "treadmill cardio short",
     steps: hill([4, 6, 8, 6, 3], 3),
@@ -67,7 +64,6 @@ const WALKS: CooldownItem[] = [
   {
     id: "walk-ladder",
     name: "Incline walk: long ladder",
-    dose: "25 min",
     detail: "Up in 2% steps, five minutes held at 12%, then down. The longest easy aerobic work here, so it can stand in for an evening cardio session.",
     tags: "treadmill cardio long zone 2",
     steps: [
@@ -79,7 +75,6 @@ const WALKS: CooldownItem[] = [
   {
     id: "walk-short",
     name: "Incline walk: short hill",
-    dose: "10 min",
     detail: "Up to 10% and back. For days with tired legs or no time.",
     tags: "treadmill cardio short quick",
     steps: hill([4, 7, 10, 7, 4], 2),
@@ -93,8 +88,7 @@ const WALKS: CooldownItem[] = [
 const STRETCHES: CooldownItem[] = [
   {
     id: "stretch-lower-10",
-    name: "Lower body, 10 min",
-    dose: "10 min",
+    name: "Lower body",
     detail: "Stall bars, then the mat. Hamstrings, hip flexors, glutes, adductors.",
     tags: "stretch mobility legs hips hamstrings flexibility",
     bring: "Mat",
@@ -113,8 +107,7 @@ const STRETCHES: CooldownItem[] = [
   },
   {
     id: "stretch-upper-10",
-    name: "Upper body, 10 min",
-    dose: "10 min",
+    name: "Upper body",
     detail: "Stall bars, then the mat. Lats, pecs, thoracic, triceps. Nothing for the wrist.",
     tags: "stretch mobility shoulders chest back flexibility",
     bring: "Mat",
@@ -134,8 +127,7 @@ const STRETCHES: CooldownItem[] = [
   },
   {
     id: "stretch-run-5",
-    name: "After the run, 5 min",
-    dose: "5 min",
+    name: "After the run",
     detail: "Hamstrings and hip flexors at the bars, then pigeon and a pike on the mat. The short one, because the run ate the time.",
     tags: "stretch mobility run hamstrings hips flexibility short",
     bring: "Mat",
@@ -153,7 +145,6 @@ const OTHER: CooldownItem[] = [
   {
     id: "machine-easy",
     name: "Easy bike or elliptical",
-    dose: "10 min",
     detail: "Spin bike or elliptical at a pace you could chat at.",
     tags: "cardio machine bike elliptical",
     steps: [{ label: "Easy pace", seconds: min(10) }],
@@ -161,7 +152,6 @@ const OTHER: CooldownItem[] = [
   {
     id: "stretch-lower",
     name: "Lower body stretch",
-    dose: "6 min",
     detail: "Hips, quads and hamstrings. Breathe slowly, ribs down.",
     tags: "stretch mobility legs hips",
     steps: [
@@ -175,7 +165,6 @@ const OTHER: CooldownItem[] = [
   {
     id: "stretch-upper",
     name: "Upper body stretch",
-    dose: "5 min",
     detail: "Chest, lats and upper back. Use the doorway and a rack.",
     tags: "stretch mobility shoulders chest back",
     steps: [
@@ -188,7 +177,6 @@ const OTHER: CooldownItem[] = [
   {
     id: "stretch-flow",
     name: "Full body flow",
-    dose: "5 min",
     detail: "Like the warm-up, but slow: long holds and long exhales.",
     tags: "stretch mobility sun salutation yoga",
     steps: [
@@ -212,7 +200,17 @@ const withSetups = (item: CooldownItem): CooldownItem => ({
   }),
 });
 
-const ALL = [...STRETCHES, ...WALKS, ...OTHER].map(withSetups);
+// the length comes off the clock, so the day's list and the timer can't
+// disagree when a stretch changes
+const timed = (item: CooldownItem): CooldownItem => ({
+  ...item,
+  dose: `${Math.round(withTransitions(item.steps).reduce((n, st) => n + st.seconds, 0) / 60)} min`,
+});
+
+const ALL = [
+  ...STRETCHES.map(withSetups).map(timed).map((item) => ({ ...item, name: `${item.name}, ${item.dose}` })),
+  ...[...WALKS, ...OTHER].map(withSetups).map(timed),
+];
 
 // the stretch matches what the morning loaded. a day with a run gets the
 // short one whatever the lift was (the caller decides that, see
