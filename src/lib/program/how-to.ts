@@ -214,6 +214,10 @@ const H: Record<string, HowTo> = {
     how: "Upper back on a bench, bar across your hips. Drive your hips up until your body is flat, squeeze, then lower.",
     cues: ["Chin tucked, ribs down", "Shins vertical at the top", "Pause and squeeze"],
   },
+  "single-leg-hip-thrust": {
+    how: "Upper back on a bench, one foot flat on the floor, the other knee bent up toward you. Push through the heel until your hips are level, hold 2 seconds, lower slowly.",
+    cues: ["Hips stay level, no tipping", "Ribs down, chin tucked", "Feel it in the glute. If your hamstring cramps, bring the foot closer"],
+  },
   "glute-bridges": {
     how: "Lie on your back, knees bent, feet flat. Push through your heels to lift your hips until your body is straight, squeeze, lower.",
     cues: ["Ribs down, no arching", "Squeeze for 2 seconds", "Push through your heels"],
