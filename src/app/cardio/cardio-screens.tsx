@@ -3,8 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { logCardio } from "@/lib/actions/cardio";
-import { isTreadmill, MACHINE_NAMES, type Machine, type Session, type SessionId } from "@/lib/program/running";
-import { beltAt, hillAt, hillPlan, INCLINE_STEP, inclineOf, isRunStep, kmOf, offsetAt, paceAt, shifted, slopeOf, speedOf, speedsRun, tiltAt, walkingAt, type PaceChange, type SpeedSegment, cutAt, secondsTo, withMore } from "@/lib/program/belt";
+import { isTreadmill, MACHINE_NAMES, PUSH_SECONDS, type Machine, type Session, type SessionId } from "@/lib/program/running";
+import { beltAt, hillAt, hillPlan, INCLINE_STEP, inclineOf, isRunStep, kmOf, offsetAt, paceAt, shifted, slopeOf, speedOf, speedsRun, tiltAt, walkingAt, type PaceChange, type SpeedSegment, cutAt, pushAtEnd, secondsTo, withMore } from "@/lib/program/belt";
 import { useContext } from "react";
 import { MeasurementContext } from "@/lib/display/units";
 import type { RunControls } from "./run-screen";
@@ -64,7 +64,6 @@ export function CardioRun({
   const [day] = useState(() => new Date().toISOString().slice(0, 10));
   const elapsed = useRef(0);
   const [started, setStarted] = useState(false);
-  const plannedTotal = session.steps.reduce((n, s) => n + s.seconds, 0);
   const bySpeed = isTreadmill(session.machine);
   const metric = useContext(MeasurementContext) !== "imperial";
 
@@ -116,36 +115,46 @@ export function CardioRun({
   // kept going past the plan, to this many km. the length follows the speed,
   // so it ends on the distance whatever you do on the way
   const goalKey = `${dayKey(session.id, session.machine, day)}.goal`;
-  const [goal, setGoal] = useState<number | null>(null);
+  const [goal, setGoal] = useState<{ km: number; at: number } | null>(null);
   // the clock picks itself back up after a reload, and it has to know how
   // long the run is by then
   const [restored, setRestored] = useState(false);
   useEffect(() => {
     try {
-      const saved = Number(window.localStorage.getItem(goalKey));
+      const [saved, at] = (window.localStorage.getItem(goalKey) ?? "").split("@").map(Number);
       // restoring from storage can only happen after mount
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      if (saved > 0) setGoal(saved);
+      if (saved > 0) setGoal({ km: saved, at: at || 0 });
     } catch {}
     setRestored(true);
   }, [goalKey]);
   const keepGoing = (km: number) => {
-    setGoal(km);
+    const at = Math.floor(elapsed.current / 1000);
+    setGoal({ km, at });
     try {
-      window.localStorage.setItem(goalKey, String(km));
+      window.localStorage.setItem(goalKey, `${km}@${at}`);
     } catch {}
   };
   const planned = quick && session.finish ? session.finish : session.steps;
-  const longer = goal ? withMore(planned) : planned;
+  const plannedTotal = planned.reduce((n, s) => n + s.seconds, 0);
+  // more of the easy running, also after a push: nobody holds that speed for
+  // another kilometer
+  // once the push has started it stays where it is. picked before that, it
+  // waits for the end of the longer run
+  const pushDone = !!goal && !!session.finish && goal.at >= plannedTotal - PUSH_SECONDS;
+  const more = withMore(session.steps);
+  const longer = !goal ? planned : pushDone ? [...planned, ...more.slice(session.steps.length)] : more;
   // a walk you tapped is a break, not the plan for the rest of the run, so
   // the estimate has you running again from here
   const tappedWalk = walkingAt(changes, elapsedS);
   const pace = paceAt(longer, elapsedS);
   const offset = offsetAt(changes, elapsedS, pace);
   const expected = tappedWalk ? [...changes, { at: elapsedS + 1, kmh: offset, pace }] : changes;
-  const total = goal ? Math.max(plannedTotal, secondsTo(goal, longer, expected)) : plannedTotal;
-  const plan = goal ? cutAt(longer, total) : planned;
-  const canChooseFinish = !!session.finish && elapsedS < plannedTotal - (session.steps.at(-1)?.seconds ?? 0) + (session.finish.at(-1)?.seconds ?? 0);
+  const push = quick && !pushDone ? session.finish?.slice(-PUSH_SECONDS / (session.finish.at(-1)?.seconds ?? PUSH_SECONDS)) : undefined;
+  const toGoal = goal && push ? pushAtEnd(goal.km, longer, push, expected) : longer;
+  const total = goal ? Math.max(plannedTotal, secondsTo(goal.km, toGoal, expected)) : plannedTotal;
+  const plan = goal ? cutAt(toGoal, total) : planned;
+  const canChooseFinish = !!session.finish && !pushDone && elapsedS < total - PUSH_SECONDS + (session.finish.at(-1)?.seconds ?? 0);
   const isHill = plan.some((st) => st.hill);
   const steps = isHill ? hillPlan(plan, elapsedS, changes) : shifted(plan, changes, elapsedS);
   const hasRunSteps = bySpeed && plan.some(isRunStep);
@@ -213,14 +222,15 @@ export function CardioRun({
   // the test has to be the same run every time, so it stays as it is
   const unitKm = metric ? 1 : 1.609344;
   const nextWhole = Math.floor(kmExpected / unitKm + 0.05) + 1;
-  const inLastRun = at >= steps.findLastIndex(isRunStep);
+  const lastRun = steps.findLastIndex(isRunStep);
+  const inLastRun = at > steps.findLastIndex((st, i) => i < lastRun && !isRunStep(st));
   const signed = (n: number, text: string) => (n === 0 ? "" : `${n > 0 ? "+" : "−"}${text}`);
   const speedBy = hill ? hillSpeedBy : offset;
   const inclineBy = hill ? hillBy : tilt;
   const speedAt = (st: (typeof steps)[number]) => st.hill?.kmh ?? speedOf(st.label) ?? 0;
   const measured = hasRunSteps || isHill;
   const minutesDone = Math.max(1, Math.round(elapsedS / 60));
-  const finishRuns = session.finish?.slice(session.steps.length - 1).map((st) => speedOf(st.label) ?? 0) ?? [];
+  const finishRuns = session.finish?.slice(-PUSH_SECONDS / (session.finish.at(-1)?.seconds ?? PUSH_SECONDS)).map((st) => speedOf(st.label) ?? 0) ?? [];
   const finishLine = finishRuns.length ? `${showSpeed(finishRuns[0]).split(" ")[0]} to ${showSpeed(finishRuns.at(-1)!)}` : "";
   const controls: RunControls = {
     dials:

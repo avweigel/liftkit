@@ -199,6 +199,17 @@ export function cutAt<T extends BeltStep>(steps: T[], seconds: number): T[] {
   return out;
 }
 
+// a longer run with the push still at the very end. the push covers more
+// ground than easy running, so the easy part gives back what it gains
+export function pushAtEnd<T extends BeltStep>(km: number, longer: T[], push: T[], changes: PaceChange[]): T[] {
+  const pushS = push.reduce((n, st) => n + st.seconds, 0);
+  const from = (start: number) => [...cutAt(longer, start), ...push];
+  const first = secondsTo(km, longer, changes) - pushS;
+  const extraKm = kmOf(speedsRun(from(first), first + pushS, changes)) - km;
+  const easy = speedOf(longer[longer.findLastIndex(isRunStep)]?.label ?? "") ?? 0;
+  return from(easy > 0 ? Math.round(first - (extraKm * 3600) / easy) : first);
+}
+
 // back to back running, whatever the speeds, is one run. a few seconds on
 // the way to the right speed is a finger on the button, not a speed
 const SETTLE_S = 10;

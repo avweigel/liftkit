@@ -328,6 +328,12 @@ export const LONG_LADDER = [
 // the light week.
 const EASY_ROUNDS = 11;
 const EASY_LIGHT_ROUNDS = 6;
+// the easy run is never shorter than this. it gets whole rounds first, and
+// the last run stretches or shrinks a little so it ends on the number
+const EASY_MIN_KM = 6;
+// the faster end you can switch on, always the very last bit of the run
+export const PUSH_SECONDS = 180;
+const PUSH_NOTCH_S = 30;
 const rungMinutes = (r: { run: number; rounds: number }) => 3 + r.run * r.rounds + (r.rounds - 1);
 export function longRung(level: number) {
   return LONG_LADDER[Math.min(Math.max(0, level), LONG_LADDER.length - 1)];
@@ -684,9 +690,13 @@ export function buildSession(
     const test = machine === "test";
     const level = profile.light || id === "easy" ? 0 : (profile.longLevel ?? 0);
     const at = id === "long" ? longRung : () => easyRung(profile.light);
-    const { run, rounds } = test ? { run: 3, rounds: TEST_ROUNDS } : at(level);
+    const { run, rounds: setRounds } = test ? { run: 3, rounds: TEST_ROUNDS } : at(level);
     const next = at(level + 1);
     const base = test ? 3600 / TEST_EASY_PACE_S : easyKmh;
+    const toSix = id === "easy" && !profile.light;
+    const kmIn = (n: number) => (base * run * n + WALK_KMH * (n + 2)) / 60;
+    const toFit = Math.round((EASY_MIN_KM * 60 - WALK_KMH * 2) / (base * run + WALK_KMH));
+    const rounds = toSix && kmIn(setRounds) < EASY_MIN_KM ? Math.max(setRounds, toFit) : setRounds;
     const ramp = (i: number) => r1(base * (0.92 + (0.16 * i) / Math.max(1, rounds - 1)));
     const walkStep = (minutes: number): Step => ({ label: `${WALK_KMH} km/h`, sub: `Walk it off. ${hr("easy")}`, seconds: minutes * 60, level: 2 });
     const steps: Step[] = [walkStep(3)];
@@ -694,26 +704,33 @@ export function buildSession(
       steps.push({ label: `${ramp(i)} km/h`, sub: `Run ${i + 1} of ${rounds}. Easy, ${hr("easy")}`, seconds: run * 60, level: 3 + Math.round((2 * i) / Math.max(1, rounds - 1)) });
       if (i < rounds - 1) steps.push(walkStep(1));
     }
-    const total = rungMinutes({ run, rounds });
+    const last = steps[steps.length - 1];
+    const fitted = rounds !== setRounds || (toSix && kmIn(setRounds) < EASY_MIN_KM);
+    const short = fitted ? EASY_MIN_KM - sessionKm(steps) : 0;
+    if (fitted) last.seconds += Math.ceil((short * 3600) / ramp(rounds - 1));
+    const total = Math.round(steps.reduce((n, st) => n + st.seconds, 0) / 60);
     // only the sunday run gets a push at the end. the long run's heart rate
     // decides the easy pace, and the test has to be the same every time
-    const FINISH_S = 30;
-    const pieces = (run * 60) / FINISH_S;
+    const pieces = PUSH_SECONDS / PUSH_NOTCH_S;
+    const before = last.seconds - PUSH_SECONDS;
     const finish =
       id === "easy" && !profile.light
         ? [
             ...steps.slice(0, -1),
+            ...(before > 0 ? [{ ...last, seconds: before }] : []),
             ...Array.from({ length: pieces }, (_, i): Step => ({
               label: `${r1(ramp(rounds - 1) + 0.1 * (i + 1))} km/h`,
               sub: `3 min push, ${i + 1} of ${pieces}`,
-              seconds: FINISH_S,
+              seconds: PUSH_NOTCH_S,
               level: 6,
             })),
           ]
         : undefined;
     const nextUp =
-      next.run === run && next.rounds === rounds
-        ? "The time stays the same from here. Your easy pace is what goes up."
+      next.run === run && next.rounds === setRounds
+        ? toSix
+          ? `It stays at ${EASY_MIN_KM} km. Your easy pace is what goes up.`
+          : "The time stays the same from here. Your easy pace is what goes up."
         : next.run > run
           ? `Finish it and next time the runs go from ${run} to ${next.run} min.`
           : `Finish it and next time you get one more round, ${rungMinutes(next)} min.`;
@@ -723,12 +740,12 @@ export function buildSession(
       title: test ? "Repeat test" : id === "long" ? "Long run/walk" : "Easy run/walk",
       minutes: total,
       goal: id === "long" ? "Aerobic engine" : "Aerobic base",
-      plain: `3 min walk, then ${rounds} rounds of ${run} min running and 1 min walking. Each run a notch quicker, ${ramp(0)} to ${ramp(rounds - 1)} km/h, easy the whole way. About ${r1(sessionKm(steps))} km.`,
+      plain: `3 min walk, then ${rounds} rounds of ${run} min running and 1 min walking.${fitted ? ` The last run is ${Math.floor(last.seconds / 60)}:${String(last.seconds % 60).padStart(2, "0")}, to end on ${EASY_MIN_KM} km.` : ""} Each run a notch quicker, ${ramp(0)} to ${ramp(rounds - 1)} km/h, easy the whole way. About ${r1(sessionKm(steps))} km.`,
       why: test
         ? "The exact run you did on 25 December, every six weeks. Keep the speeds as they are and compare the average heart rate. Lower means a stronger heart and lungs."
         : profile.light
           ? LIGHT_WHY
-          : `${id === "long" ? "The run that does the most for your easy pace." : "Your second 5k of the week, and more easy minutes for your easy pace."} Slow down if heart rate passes ${z.easy[1]}, that still counts. ${nextUp}`,
+          : `${id === "long" ? "The run that does the most for your easy pace." : "More easy minutes, which is what moves your easy pace."} Slow down if heart rate passes ${z.easy[1]}, that still counts. ${nextUp}`,
       steps,
       finish,
       outside: [

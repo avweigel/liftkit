@@ -131,7 +131,16 @@ export function RunScreen(p: Props) {
               {p.dials.note && <div className="mt-0.5 text-[15px] leading-snug">{p.dials.note}</div>}
             </div>
           </div>
-          {p.toggle ? <LiveToggle {...p.toggle} /> : p.more?.now ? <MoreButton label={p.more.label} onTap={p.more.onTap} /> : null}
+          {p.toggle && p.more?.now ? (
+            <div className="grid grid-cols-[1.2fr_1fr] gap-3">
+              <LiveToggle {...p.toggle} label={p.toggle.label.split(",")[0]} />
+              <MoreButton label={p.more.label.replace("Keep going", "Go on")} onTap={p.more.onTap} />
+            </div>
+          ) : p.toggle ? (
+            <LiveToggle {...p.toggle} />
+          ) : p.more?.now ? (
+            <MoreButton label={p.more.label} onTap={p.more.onTap} />
+          ) : null}
         </>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center text-center">
@@ -232,7 +241,7 @@ function RunMap({ steps, stepIndex, stepFraction, inverted = false, low = false 
 
 function MoreButton({ label, onTap }: { label: string; onTap: () => void }) {
   return (
-    <button type="button" onClick={onTap} className="btn btn-secondary h-14 w-full shrink-0 text-[18px]" style={{ borderRadius: 24 }}>
+    <button type="button" onClick={onTap} className="btn btn-secondary h-14 w-full shrink-0 px-2 text-[17px]" style={{ borderRadius: 24 }}>
       {label}
     </button>
   );
@@ -246,7 +255,7 @@ function LiveToggle({ label, on, onChange }: { label: string; on: boolean; onCha
       role="switch"
       aria-checked={on}
       onClick={() => onChange(!on)}
-      className="btn btn-secondary flex h-14 w-full shrink-0 items-center justify-between gap-3 px-5 text-[17px]"
+      className="btn btn-secondary flex h-14 w-full shrink-0 items-center justify-between gap-2 px-4 text-[17px]"
       style={{ borderRadius: 24 }}
     >
       <span className="truncate">{label}</span>
