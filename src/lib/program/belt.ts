@@ -161,7 +161,7 @@ export const kmOf = (speeds: SpeedSegment[]) => Math.round(speeds.reduce((km, x)
 // the run with more of the same on the end: another walk and run for a
 // run/walk, more easy running for a straight one. longer than anyone needs,
 // it gets cut where the distance comes up
-const MORE_S = 5400;
+const MORE_S = 4 * 3600;
 const isWalkStep = (st: BeltStep) => speedOf(st.label) != null && !isRunStep(st);
 export function withMore<T extends BeltStep>(steps: T[]): T[] {
   const at = steps.findLastIndex(isRunStep);

@@ -115,46 +115,52 @@ export function CardioRun({
   // kept going past the plan, to this many km. the length follows the speed,
   // so it ends on the distance whatever you do on the way
   const goalKey = `${dayKey(session.id, session.machine, day)}.goal`;
-  const [goal, setGoal] = useState<{ km: number; at: number } | null>(null);
+  // pushes: when each push you've already started began. they stay where they
+  // are however far you go on, and the end of the longer run gets its own
+  const [goal, setGoal] = useState<{ km: number; pushes: number[] } | null>(null);
   // the clock picks itself back up after a reload, and it has to know how
   // long the run is by then
   const [restored, setRestored] = useState(false);
   useEffect(() => {
     try {
-      const [saved, at] = (window.localStorage.getItem(goalKey) ?? "").split("@").map(Number);
+      const [km, began] = (window.localStorage.getItem(goalKey) ?? "").split("@");
+      const saved = Number(km);
       // restoring from storage can only happen after mount
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      if (saved > 0) setGoal({ km: saved, at: at || 0 });
+      if (saved > 0) setGoal({ km: saved, pushes: (began ?? "").split(",").map(Number).filter((n) => n > 0) });
     } catch {}
     setRestored(true);
   }, [goalKey]);
   const keepGoing = (km: number) => {
-    const at = Math.floor(elapsed.current / 1000);
-    setGoal({ km, at });
+    const began = quick && elapsed.current / 1000 >= pushStart;
+    const pushes = [...(goal?.pushes ?? []), ...(began ? [pushStart] : [])];
+    setGoal({ km, pushes });
+    if (began) chooseQuick(false);
     try {
-      window.localStorage.setItem(goalKey, `${km}@${at}`);
+      window.localStorage.setItem(goalKey, `${km}@${pushes.join(",")}`);
     } catch {}
   };
   const planned = quick && session.finish ? session.finish : session.steps;
   const plannedTotal = planned.reduce((n, s) => n + s.seconds, 0);
   // more of the easy running, also after a push: nobody holds that speed for
   // another kilometer
-  // once the push has started it stays where it is. picked before that, it
-  // waits for the end of the longer run
-  const pushDone = !!goal && !!session.finish && goal.at >= plannedTotal - PUSH_SECONDS;
+  const pushSteps = session.finish?.slice(-PUSH_SECONDS / (session.finish.at(-1)?.seconds ?? PUSH_SECONDS)) ?? [];
   const more = withMore(session.steps);
-  const longer = !goal ? planned : pushDone ? [...planned, ...more.slice(session.steps.length)] : more;
+  const longer = goal
+    ? goal.pushes.reduce((soFar, began) => [...cutAt(soFar, began), ...pushSteps, ...more.slice(session.steps.length)], more)
+    : planned;
   // a walk you tapped is a break, not the plan for the rest of the run, so
   // the estimate has you running again from here
   const tappedWalk = walkingAt(changes, elapsedS);
   const pace = paceAt(longer, elapsedS);
   const offset = offsetAt(changes, elapsedS, pace);
   const expected = tappedWalk ? [...changes, { at: elapsedS + 1, kmh: offset, pace }] : changes;
-  const push = quick && !pushDone ? session.finish?.slice(-PUSH_SECONDS / (session.finish.at(-1)?.seconds ?? PUSH_SECONDS)) : undefined;
-  const toGoal = goal && push ? pushAtEnd(goal.km, longer, push, expected) : longer;
+  const pushLast = quick && pushSteps.length > 0;
+  const toGoal = goal && pushLast ? pushAtEnd(goal.km, longer, pushSteps, expected) : longer;
+  const pushStart = (goal ? toGoal.reduce((n, st) => n + st.seconds, 0) : plannedTotal) - PUSH_SECONDS;
   const total = goal ? Math.max(plannedTotal, secondsTo(goal.km, toGoal, expected)) : plannedTotal;
   const plan = goal ? cutAt(toGoal, total) : planned;
-  const canChooseFinish = !!session.finish && !pushDone && elapsedS < total - PUSH_SECONDS + (session.finish.at(-1)?.seconds ?? 0);
+  const canChooseFinish = !!session.finish && elapsedS < total - PUSH_SECONDS + (session.finish.at(-1)?.seconds ?? 0);
   const isHill = plan.some((st) => st.hill);
   const steps = isHill ? hillPlan(plan, elapsedS, changes) : shifted(plan, changes, elapsedS);
   const hasRunSteps = bySpeed && plan.some(isRunStep);
@@ -218,10 +224,12 @@ export function CardioRun({
     const to = Math.min(15, Math.max(0, incline + d));
     change(offset, { walk: tappedWalk || undefined, run: early || undefined, slope, tilt: tilt + (to - incline) });
   };
-  // offered once you're in the last run, when you know what's left in you.
+  // offered in the last run, or the last five minutes if that run is a short
+  // one, when you know what's left in you.
   // the test has to be the same run every time, so it stays as it is
   const unitKm = metric ? 1 : 1.609344;
   const nextWhole = Math.floor(kmExpected / unitKm + 0.05) + 1;
+  const LATE_S = 300;
   const lastRun = steps.findLastIndex(isRunStep);
   const inLastRun = at > steps.findLastIndex((st, i) => i < lastRun && !isRunStep(st));
   const signed = (n: number, text: string) => (n === 0 ? "" : `${n > 0 ? "+" : "−"}${text}`);
@@ -230,7 +238,7 @@ export function CardioRun({
   const speedAt = (st: (typeof steps)[number]) => st.hill?.kmh ?? speedOf(st.label) ?? 0;
   const measured = hasRunSteps || isHill;
   const minutesDone = Math.max(1, Math.round(elapsedS / 60));
-  const finishRuns = session.finish?.slice(-PUSH_SECONDS / (session.finish.at(-1)?.seconds ?? PUSH_SECONDS)).map((st) => speedOf(st.label) ?? 0) ?? [];
+  const finishRuns = pushSteps.map((st) => speedOf(st.label) ?? 0);
   const finishLine = finishRuns.length ? `${showSpeed(finishRuns[0]).split(" ")[0]} to ${showSpeed(finishRuns.at(-1)!)}` : "";
   const controls: RunControls = {
     dials:
@@ -251,7 +259,7 @@ export function CardioRun({
         : null,
     walking: !isHill && walking,
     toggle: canChooseFinish ? { label: `3 min push, ${finishLine}`, on: quick, onChange: chooseQuick } : null,
-    more: hasRunSteps && session.machine !== "test" ? { label: `Keep going to ${nextWhole} ${metric ? "km" : "mi"}`, now: inLastRun, onTap: () => keepGoing(nextWhole * unitKm) } : null,
+    more: hasRunSteps && session.machine !== "test" ? { label: `Keep going to ${nextWhole} ${metric ? "km" : "mi"}`, now: inLastRun || total - elapsedS <= LATE_S, onTap: () => keepGoing(nextWhole * unitKm) } : null,
     // from a walk this is Run: back to the programmed speed. in a planned
     // walk that means the next run's speed, a little ahead of time
     onWalk: hasRunSteps && canRun ? () => change(offset, walking ? (tappedInRun ? {} : { run: true }) : early ? {} : { walk: true }) : null,
