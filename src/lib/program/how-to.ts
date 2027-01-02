@@ -82,8 +82,8 @@ const H: Record<string, HowTo> = {
     cues: ["Imagine a glass of water on your lower back", "Leg only as high as your hip", "Exhale as you reach"],
   },
   "body-saw": {
-    how: "Forearm plank with your feet on a towel or sliders. Push through your forearms to slide back 2 to 3 inches, then pull forward again.",
-    cues: ["Stop before your lower back sags or ribs flare", "Glutes squeezed", "Knees down to make it easier"],
+    how: "Forearm plank with your feet staying put. Rock back on your toes until your shoulders are behind your elbows, then rock forward until they're past them.",
+    cues: ["Body moves as one piece", "Ribs down, glutes on", "Small and slow. Stop before your belly domes"],
   },
   "reverse-crunch": {
     how: "Lie on your back with knees bent over your hips. Curl your pelvis off the floor, bringing your knees toward your chest, then lower slowly.",
@@ -101,9 +101,9 @@ const H: Record<string, HowTo> = {
     how: "Side plank on your forearm. Lift your top leg to hip height and reach the top arm to the ceiling. Hold, then do the other side.",
     cues: ["Hips forward and high", "Top leg straight, toes facing front", "Bring the leg down to finish if your hips drop"],
   },
-  "half-kneeling-dumbbell-lift": {
-    how: "Kneel on one knee, one dumbbell in both hands by the hip of the down knee. Lift it up and across to above the opposite shoulder, then lower it slowly.",
-    cues: ["Hips stay square to the front", "Ribs down at the top, no leaning back", "Exhale on the way up"],
+  "floor-pullover-knees-up": {
+    how: "On your back, knees bent over your hips, one dumbbell held above your chest in both hands. Lower it slowly behind your head with nearly straight arms, then bring it back up as you breathe out.",
+    cues: ["Low back stays on the floor", "Stop when your ribs start to lift", "Knees stay over your hips"],
   },
   "copenhagen-hold": {
     how: "Side plank on your forearm with your top foot on a bench and the bottom leg free. Lift your hips into a straight line and hold, then do the other side.",
