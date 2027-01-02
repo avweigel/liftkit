@@ -212,15 +212,16 @@ const ALL = [
   ...[...WALKS, ...OTHER].map(withSetups).map(timed),
 ];
 
-// the stretch matches what the morning loaded. a day with a run gets the
+// always legs, upper body lifts included: she stretches her upper body on
+// her own through the day, so that one is only there as a swap. a day with a run gets the
 // short one whatever the lift was (the caller decides that, see
 // runDayCooldown). the walks stay as swaps.
 const PREFERRED: Record<DayKind, string> = {
   squat: "stretch-lower-10",
   hinge: "stretch-lower-10",
-  push: "stretch-upper-10",
-  pull: "stretch-upper-10",
-  arms: "stretch-upper-10",
+  push: "stretch-lower-10",
+  pull: "stretch-lower-10",
+  arms: "stretch-lower-10",
   whole: "stretch-run-5",
   metcon: "stretch-flow",
   core: "stretch-lower-10",
